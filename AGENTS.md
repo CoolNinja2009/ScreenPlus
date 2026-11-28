@@ -83,7 +83,7 @@ apart from `#ifdef __APPLE__`, so Linux changes reach the Mac too. No Mac on the
 - GitLab: `.gitlab-ci.yml` picks one VERSION (`scripts/gitlab-version.sh`: tag, else next patch after the newest vX.Y.Z tag, or
   CMakeLists.txt's when higher; SKIP for a tag already released), builds Windows with `scripts/gitlab-release.ps1` (runner on
   the user's PC, `C:\GitLab-Runner`, unsigned, FFmpeg kept in the package registry) and Linux on GitLab's machines, and
-  `scripts/gitlab-publish.sh` makes one release with every file and SHA256SUMS.txt. The app and updater still point at GitHub.
+  `scripts/gitlab-publish.sh` makes one release with every file and SHA256SUMS.txt; its download links point at the same version's GitHub release when that has every file (GitHub counts downloads, GitLab can't), else at the package registry. The app and updater still point at GitHub.
 - There is no unit-test suite. `tests/desktop_probe.c` and `tests/sysinfo_test.c` are validation helpers.
 - CI (`.github/workflows/release.yml`) releases every push to main as the next patch version, or as
   `SCREENPLUS_VERSION` in CMakeLists.txt when that is higher; a `vX.Y.Z` tag releases that exact version.

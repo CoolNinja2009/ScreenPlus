@@ -4,7 +4,7 @@
 
 Live wallpapers for Windows and Linux.
 
-[![Release](https://img.shields.io/gitlab/v/release/screenplus-group/screenplus?style=flat-square&color=FFA500&label=release)](https://gitlab.com/screenplus-group/screenplus/-/releases/permalink/latest)
+[![Release](https://img.shields.io/github/v/release/CoolNinja2009/ScreenPlus?style=flat-square&color=FFA500&label=release)](https://github.com/CoolNinja2009/ScreenPlus/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/CoolNinja2009/ScreenPlus/total?style=flat-square&label=downloads)](https://github.com/CoolNinja2009/ScreenPlus/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 
@@ -15,7 +15,7 @@ Live wallpapers for Windows and Linux.
 Screen+ sets videos, GIFs, pictures and web pages as your desktop wallpaper. It is a native app written in C
 and pauses rendering when the wallpaper is hidden. Most Lively Wallpaper wallpapers work without changes.
 
-**[Download](https://gitlab.com/screenplus-group/screenplus/-/releases/permalink/latest)** for Windows 10 or 11 (64-bit) and Linux (KDE Plasma 6 or Hyprland).
+**[Download](https://github.com/CoolNinja2009/ScreenPlus/releases/latest)** for Windows 10 or 11 (64-bit) and Linux (KDE Plasma 6 or Hyprland).
 Linux support is experimental and may be unstable on some setups.
 
 ## Features
@@ -46,7 +46,7 @@ Linux support is experimental and may be unstable on some setups.
 
 ## Install
 
-Run `ScreenPlus-Setup-<version>.exe` from the [latest release](https://gitlab.com/screenplus-group/screenplus/-/releases/permalink/latest).
+Run `ScreenPlus-Setup-<version>.exe` from the [latest release](https://github.com/CoolNinja2009/ScreenPlus/releases/latest).
 **Default** adds the sample wallpapers and your Lively library; **Clean** starts empty. Installing over an existing
 copy updates it and keeps your library.
 
