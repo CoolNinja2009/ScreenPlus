@@ -8,6 +8,8 @@ Live wallpapers for Windows, Linux and macOS.
 [![Downloads](https://img.shields.io/github/downloads/CoolNinja2009/ScreenPlus/total?style=flat-square&label=downloads)](https://github.com/CoolNinja2009/ScreenPlus/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f?style=flat-square)](LICENSE)
 
+<a href="https://apps.microsoft.com/detail/9mtspm0znf19?mode=direct"><img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200" alt="Get it from Microsoft"></a>
+
 </div>
 
 ![Screen+ library](docs/media/library.gif)
@@ -57,7 +59,8 @@ Screen+. Turn it on in **Settings > Bare window**.
 
 ## Install
 
-**Windows:** run `ScreenPlus-Setup-<version>.exe`. **Default** offers the sample wallpapers and your Lively library;
+**Windows:** get it from the [Microsoft Store](https://apps.microsoft.com/detail/9mtspm0znf19?mode=direct), or run
+`ScreenPlus-Setup-<version>.exe`. **Default** offers the sample wallpapers and your Lively library;
 **Clean** starts empty. Installing over a copy updates it and keeps your library. Installed copies update themselves
 (**Settings > Auto update**); the portable zip does not.
 
