@@ -1129,8 +1129,8 @@ static int render_page(const wchar_t *dir, const wchar_t *media, int model, int 
     if (!tpl) return -2;
     size_t tplSize = SizeofResource(NULL, r);
 #else
-    wchar_t tplPath[SP_MAX_PATH];                   /* beside the program */
-    path_join(tplPath, SP_COUNTOF(tplPath), paths_exe_dir(), splat ? L"splat.html" : L"depth.html");
+    wchar_t tplPath[SP_MAX_PATH];                   /* beside the program (macOS: Contents/Resources) */
+    path_join(tplPath, SP_COUNTOF(tplPath), paths_resource_dir(), splat ? L"splat.html" : L"depth.html");
     char *tplFile = sp_path_utf8(tplPath);
     FILE *tf = tplFile ? fopen(tplFile, "rb") : NULL;
     free(tplFile);

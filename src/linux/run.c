@@ -35,10 +35,13 @@ const char *desktop_name(DesktopKind k)
 int sp_socket_path(char *out, size_t cap)
 {
 #ifdef __APPLE__
-    const char *dir = getenv("TMPDIR");             /* per user and private, like XDG_RUNTIME_DIR */
+    /* $TMPDIR is per user and private, like XDG_RUNTIME_DIR; when it's too long for sun_path (104 bytes here,
+     * e.g. a test's own TMPDIR), /tmp/<name>-<uid>. src/ui_bare/sp_ipc.c makes the same choice. */
+    const char *dir = getenv("TMPDIR");
     int n = dir && dir[0] ? snprintf(out, cap, "%s%s%s", dir, dir[strlen(dir) - 1] == '/' ? "" : "/", SP_SOCKET_NAME)
-                          : snprintf(out, cap, "/tmp/%s-%u", SP_SOCKET_NAME, (unsigned)getuid());
-    return n > 0 && (size_t)n < cap && (size_t)n < 104;        /* sun_path is 104 bytes here */
+                          : -1;
+    if (n <= 0 || (size_t)n >= cap || n >= 104) n = snprintf(out, cap, "/tmp/%s-%u", SP_SOCKET_NAME, (unsigned)getuid());
+    return n > 0 && (size_t)n < cap && n < 104;
 #else
     const char *dir = getenv("XDG_RUNTIME_DIR");
     int n = dir && dir[0] ? snprintf(out, cap, "%s/%s", dir, SP_SOCKET_NAME)

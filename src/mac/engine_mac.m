@@ -296,6 +296,7 @@ static void slot_picture(SPSlot *s, const WallpaperEntry *e)
     s.picture.imageScaling = NSImageScaleAxesIndependently;
     s.picture.animates = YES;                           /* GIF, APNG */
     s.picture.wantsLayer = YES;
+    s.picture.layerUsesCoreImageFilters = YES;          /* the Look's filters on its layer (else AppKit drops them) */
     [s.win.contentView addSubview:s.picture];
     video_look(s, e);
     slot_layout(s, e);

@@ -25,8 +25,24 @@ jobs:
           "$APP/screenplus" version
           "$APP/screenplus" help | head -5
           otool -L "$APP"/screenplus* | grep -v "/System/\|/usr/lib/\|@executable_path" || true
+          hdiutil attach -nobrowse -mountpoint /tmp/sp build-mac/*.dmg
+          ls -la /tmp/sp /tmp/sp/media
+          bash -n "/tmp/sp/Test Screen+.command"
+          bash -n "/tmp/sp/Test Screen+ automatically.command"
+          /tmp/sp/mac-probe access
+          hdiutil detach /tmp/sp
       - uses: actions/upload-artifact@v4
         with:
           name: ScreenPlus-macos
           path: build-mac/*.dmg
+          retention-days: 14
+      # The automatic test (scripts/mac-autotest.sh) on the runner's own screen. Checks the runner can't do (no Screen
+      # Recording or Accessibility, no sound device) come out SKIP; any FAIL fails the job, after the .dmg is uploaded.
+      - name: Automatic test
+        run: bash scripts/mac-autotest.sh --app build-mac/Screen+.app --media build-mac/test-media --out build-mac/autotest/screenplus-autotest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ScreenPlus-macos-autotest
+          path: build-mac/autotest/
           retention-days: 14

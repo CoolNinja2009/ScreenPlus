@@ -21,6 +21,9 @@ const wchar_t *paths_webview(void);
 const wchar_t *paths_downloads(void);   /* created when something is downloaded */
 const wchar_t *paths_exe(void);
 const wchar_t *paths_exe_dir(void);
+/* Where the files that ship with the program sit (samples\, fonts\, depth.html, splat.html): the program's folder,
+ * except in a macOS app bundle, where they are in Contents/Resources (codesign refuses data in Contents/MacOS). */
+const wchar_t *paths_resource_dir(void);
 /* Microsoft Store (MSIX) copy: the data root is the package's own LocalCache\Local\ScreenPlus (a real path, so
  * Explorer can read the stills; plain %LOCALAPPDATA% writes would go to a private copy anyway), and programs
  * outside the package start the app through its execution alias, not the WindowsApps path. */

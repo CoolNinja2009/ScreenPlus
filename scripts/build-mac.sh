@@ -37,8 +37,8 @@ cmake --build "$BUILD"
 OUT="$BUILD/src/linux"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
-# The programs and Homebrew's libraries are bundled and signed outside the app: codesign takes a program in
-# Contents/MacOS as the whole bundle's, and the samples and fonts beside it can't be signed
+# The programs and Homebrew's libraries are bundled and signed outside the app (dylibbundler rewrites them), then
+# copied in, and the bundle is signed last
 PRE="$BUILD/pre"
 rm -rf "$PRE"
 mkdir -p "$PRE/MacOS" "$PRE/Frameworks"
@@ -46,8 +46,10 @@ for f in screenplus screenplus-engine screenplus-bare-ui screenplus-depth.so; do
     if [ -f "$OUT/$f" ]; then cp "$OUT/$f" "$PRE/MacOS/"; else echo "note: $f was not built"; fi
 done
 [ -f "$PRE/MacOS/screenplus-bare-ui" ] || { echo "The Bare window didn't build (it needs SDL3 3.4+)" >&2; exit 1; }
-cp resources/depth.html resources/splat.html "$APP/Contents/MacOS/"
-cp -R resources/fonts samples "$APP/Contents/MacOS/"
+# Data goes in Contents/Resources (paths_resource_dir): codesign can't seal a bundle with data in Contents/MacOS,
+# and macOS then calls the app "damaged"
+cp resources/depth.html resources/splat.html "$APP/Contents/Resources/"
+cp -R resources/fonts samples "$APP/Contents/Resources/"
 cp src/linux/kde/org.screenplus.wallpaper/contents/ui/pointer.js "$APP/Contents/Resources/"
 sed "s/@VERSION@/$VERSION/g" src/mac/Info.plist > "$APP/Contents/Info.plist"
 
@@ -70,11 +72,57 @@ dylibbundler -of -cd -b "${BINS[@]}" -d "$PRE/Frameworks" -p @executable_path/..
 for f in "$PRE"/MacOS/* "$PRE"/Frameworks/*; do codesign --force --sign - "$f"; done
 cp "$PRE"/MacOS/* "$APP/Contents/MacOS/"
 cp "$PRE"/Frameworks/* "$APP/Contents/Frameworks/"
+# Then the bundle itself (ad hoc), which seals Contents/Resources; without it Gatekeeper says "damaged" instead of
+# offering Open Anyway
+codesign --force --sign - "$APP"
+codesign --verify --deep --strict "$APP" || { echo "The app's signature doesn't verify" >&2; exit 1; }
 DMG="$BUILD/ScreenPlus-$VERSION-macos.dmg"
 rm -f "$DMG"
 STAGE=$(mktemp -d)
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
+# The tester's kit beside the app: the test suites (mac-test.sh asks the tester, mac-autotest.sh measures the screen
+# with mac-probe) and their media, made here with Homebrew's ffmpeg in build-mac/test-media (CI's autotest uses it too)
+cp scripts/mac-test.sh "$STAGE/Test Screen+.command"
+cp scripts/mac-autotest.sh "$STAGE/Test Screen+ automatically.command"
+chmod +x "$STAGE/Test Screen+.command" "$STAGE/Test Screen+ automatically.command"
+swiftc -O -target arm64-apple-macos12.0 scripts/mac-probe.swift -o "$BUILD/mac-probe" && codesign --force --sign - "$BUILD/mac-probe" \
+    && cp "$BUILD/mac-probe" "$STAGE/" || echo "note: no mac-probe (the automatic test can't see the screen)"
+M="$BUILD/test-media"
+rm -rf "$M"; mkdir -p "$M"
+FF="ffmpeg -hide_banner -loglevel error -y"
+$FF -f lavfi -i testsrc=s=1920x1080:r=30:d=12 -f lavfi -i sine=f=440:d=12 -c:v libx264 -pix_fmt yuv420p -crf 26 \
+    -c:a aac -b:a 96k -shortest "$M/video-h264.mp4" || echo "note: no h264 test video"
+$FF -f lavfi -i testsrc2=s=1920x1080:r=30:d=10 -c:v libx265 -tag:v hvc1 -pix_fmt yuv420p -crf 30 "$M/video-hevc.mov" \
+    || echo "note: no hevc test video"
+# Bars with a square moving across: a still clip can't show whether it plays
+$FF -f lavfi -i "smptebars=s=1280x720:r=30:d=8[a];color=white:s=120x120:r=30:d=8[b];[a][b]overlay=x='mod(t*300\,1160)':y=300" \
+    -c:v libvpx-vp9 -b:v 1M "$M/video-vp9.webm" || echo "note: no vp9 test video"
+$FF -f lavfi -i gradients=s=2560x1440:d=1 -frames:v 1 "$M/picture.png" || echo "note: no test picture"
+$FF -f lavfi -i testsrc=s=480x270:r=10:d=3 "$M/anim.gif" || echo "note: no test gif"
+cp -R "$M" "$STAGE/media"
+cat > "$STAGE/How to test.txt" <<'TXT'
+Thanks for testing Screen+ on macOS!
+
+1. Open Terminal (Cmd+Space, type Terminal).
+2. Paste this line and press Return:
+
+   bash "/Volumes/Screen+/Test Screen+.command"
+
+It installs Screen+ into Applications, then walks you through ~10 minutes of checks:
+it changes your desktop wallpaper a few times and asks yes/no questions about what you see.
+Your own Screen+ library and settings are not touched.
+
+At the end a zip appears on your Desktop (screenplus-test-....zip). Please send that file back.
+A short summary is also copied to your clipboard so you can paste it in a message.
+
+No time for questions? "Test Screen+ automatically.command" runs the checks on its own (~3 minutes):
+
+   bash "/Volumes/Screen+/Test Screen+ automatically.command"
+
+It captures the wallpaper to see what is showing, so macOS asks to let Terminal record the screen (allow it, reopen
+Terminal and run it again). Keep your hands off the mouse while it runs. Send back the screenplus-autotest-....zip.
+TXT
 hdiutil create -quiet -volname "Screen+" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
 rm -rf "$STAGE"
 echo

@@ -152,6 +152,10 @@ BareFont sp_icon_font(void) {
             dir[n] = 0;
             char *slash = strrchr(dir, '/');
             if (slash) *slash = 0;
+#ifdef __APPLE__
+            size_t dl = strlen(dir);   /* an app bundle keeps its fonts in Contents/Resources (codesign) */
+            if (dl > 6 && !strcmp(dir + dl - 6, "/MacOS") && dl + 4 < sizeof dir) strcpy(dir + dl - 5, "Resources");
+#endif
         }
         const char *home = getenv("HOME");
         for (int i = 0; i < 2 && icons_state == 2; i++) {

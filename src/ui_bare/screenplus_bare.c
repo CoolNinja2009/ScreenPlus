@@ -2636,9 +2636,10 @@ void sp_draw(SpView *v, const SpModel *m) {
     sp_sounds = !json_get(m->settings, "ui_sounds") || setting_on(m, "ui_sounds");
     BareVec2 win = bare_window_size();
     BareColor base = sp.dark ? BARE_RGB(14, 22, 24) : BARE_RGB(214, 224, 222);
+    if (m->see_through) base = BARE_RGBA(0, 0, 0, 0);
     bare_stack(.id = ID("root"), .width = win.x, .height = win.y, .image = m->backdrop, .color = base,
                .text_color = sp.ink) {
-        if (!m->backdrop)   /* no live desktop: a soft field so the glass still has something to bend */
+        if (!m->backdrop && !m->see_through)   /* no live desktop: a soft field so the glass still has something to bend */
             bare_box(.width = win.x, .height = win.y, .passthrough = true,
                      .color = sp.dark ? BARE_RGBA(20, 40, 38, 255) : BARE_RGBA(225, 235, 232, 255));
         bare_column(.width = win.x, .height = win.y, .pad = { 0, 18, 18, 18 }) {

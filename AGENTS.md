@@ -54,7 +54,15 @@ Wide format strings use `%ls`; `%s` is a narrow string on Linux, a wide one on W
 Apple silicon, macOS 12+. Built from `src/linux/CMakeLists.txt` (`if(APPLE)`): the Linux service and CLI unchanged
 apart from `#ifdef __APPLE__`, so Linux changes reach the Mac too. No Mac on the dev PC: a tester runs
 `bash scripts/build-mac.sh [--run]` (brew deps, `Screen+.app`, dylibbundler, ad-hoc codesign, `.dmg`) and sends back
-`scripts/mac-report.sh`'s zip. No CI builds macOS for now (the user's choice); a tester gets a source zip with
+`scripts/mac-report.sh`'s zip. A tester with only the .dmg runs its `Test Screen+.command` (`scripts/mac-test.sh`: isolated data dir and
+socket, test media made by build-mac.sh, yes/no questions, a memory watchdog; zip and summary on the Desktop).
+`scripts/mac-autotest.sh` (the kit's `Test Screen+ automatically.command`, and the last step of `macos-test.yml`) runs the
+same checks with no tester: `scripts/mac-probe.swift` (built by build-mac.sh) captures the engine's desktop window with
+ScreenCaptureKit (look the window up again after every change: a new wallpaper is a new window) and measures it (moving =
+two captures 1.5 s apart differ), meters the engine's sound and moves the pointer; without Screen Recording/Accessibility
+those checks SKIP. Its exit status is the number of FAILs. `import --apply` of a file already in the library doesn't
+apply it: the tests use `apply <name>`. The
+window's see-through glass (`mac_glass.m`) is off unless `SP_MAC_GLASS=glass|blur`: Liquid Glass crashed on 2026-11-27. No CI builds macOS for now (the user's choice); a tester gets a source zip with
 `Bare/` beside `ScreenPlus/` (build-mac.sh uses it). Syntax-check C here with zig:
 `python -m pip install ziglang`, `zig cc -target aarch64-macos -fsyntax-only -include src/mac/posix_mac.h ...`
 (no framework headers, so not desktop_mac.c or the .m).
@@ -70,7 +78,7 @@ apart from `#ifdef __APPLE__`, so Linux changes reach the Mac too. No Mac on the
   pictures/GIFs, WKWebView for pages (and for videos AVFoundation refuses: WebM/MKV), app wallpapers started with
   `--screenplus-desktop x,y,w,h` (Bare's `.parent` has no macOS side yet). The shared headers' `BOOL` is `SP_BOOL` there.
   `html_mouse`: a global mouse monitor + `pointer.js` while the pointer is over the bare desktop.
-- Socket `$TMPDIR/screenplus.sock`; data `~/Library/Application Support/ScreenPlus`; start at login is
+- Socket `$TMPDIR/screenplus.sock` (`/tmp/screenplus.sock-<uid>` when that is over sun_path's 104 bytes); shipped files (samples, fonts, depth/splat.html) in `Contents/Resources` (`paths_resource_dir`), and `build-mac.sh` signs the whole bundle; data `~/Library/Application Support/ScreenPlus`; start at login is
   `~/Library/LaunchAgents/org.screenplus.agent.plist`; opening the app from Finder runs `screenplus show`.
   ONNX Runtime: NuGet's CPU package (osx-arm64 dylib, pinned in depth.c), unpacked with `unzip`.
 - Window: the Bare one only (SDL3 GPU on Metal). The classic window (screenplus-ui.so) isn't built (`SCREENPLUS_UI`
