@@ -25,6 +25,13 @@ cp "$DATA/config.ini" "$OUT/" 2>/dev/null
 find "$HOME/Library/Logs/DiagnosticReports" -iname "*screenplus*" -mtime -2 -exec cp {} "$OUT/" \; 2>/dev/null
 if [ "${1:-}" = "--screenshot" ]; then screencapture -x "$OUT/screens.png"; fi
 
-ZIP="$HOME/Desktop/screenplus-report-$(date +%Y%m%d-%H%M).zip"
-(cd "$(dirname "$OUT")" && zip -qr "$ZIP" screenplus-report)
-echo "Report: $ZIP"
+# The Desktop first; Terminal may not be allowed to write there (Privacy & Security), so then home, then /tmp
+NAME="screenplus-report-$(date +%Y%m%d-%H%M).zip"
+for d in "$HOME/Desktop" "$HOME" /tmp; do
+    if (cd "$(dirname "$OUT")" && zip -qr "$d/$NAME" screenplus-report) 2>/dev/null && [ -s "$d/$NAME" ]; then
+        echo "Report: $d/$NAME"
+        exit 0
+    fi
+done
+echo "Couldn't make the zip; please send this folder instead: $OUT" >&2
+exit 1

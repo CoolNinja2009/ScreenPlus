@@ -7,7 +7,7 @@
 
 static wchar_t g_root[SP_MAX_PATH], g_config[SP_MAX_PATH], g_backup[SP_MAX_PATH], g_logs[SP_MAX_PATH],
                g_crash[SP_MAX_PATH], g_cache[SP_MAX_PATH], g_webview[SP_MAX_PATH], g_exe[SP_MAX_PATH],
-               g_exeDir[SP_MAX_PATH], g_downloads[SP_MAX_PATH], g_launch[SP_MAX_PATH];
+               g_exeDir[SP_MAX_PATH], g_downloads[SP_MAX_PATH], g_launch[SP_MAX_PATH], g_resDir[SP_MAX_PATH];
 static BOOL g_packaged;
 
 void paths_init(void)
@@ -70,6 +70,18 @@ void paths_init(void)
     DWORD n = GetModuleFileNameW(NULL, g_exe, SP_COUNTOF(g_exe));
     if (n == 0 || n >= SP_COUNTOF(g_exe)) g_exe[0] = 0;
     path_dirname(g_exeDir, SP_COUNTOF(g_exeDir), g_exe);
+    str_copy(g_resDir, SP_COUNTOF(g_resDir), g_exeDir);
+#ifdef __APPLE__
+    static const wchar_t tail[] = L"/Contents/MacOS";
+    size_t len = wcslen(g_exeDir), t = SP_COUNTOF(tail) - 1;
+    if (len > t && !wcscmp(g_exeDir + len - t, tail)) {
+        wchar_t res[SP_MAX_PATH];
+        str_copy(res, SP_COUNTOF(res), g_exeDir);
+        res[len - t] = 0;
+        str_cat(res, SP_COUNTOF(res), L"/Contents/Resources");
+        if (dir_exists(res)) str_copy(g_resDir, SP_COUNTOF(g_resDir), res);
+    }
+#endif
 }
 
 const wchar_t *paths_root(void)          { return g_root; }
@@ -82,5 +94,6 @@ const wchar_t *paths_webview(void)       { return g_webview; }
 const wchar_t *paths_downloads(void)     { return g_downloads; }
 const wchar_t *paths_exe(void)           { return g_exe; }
 const wchar_t *paths_exe_dir(void)       { return g_exeDir; }
+const wchar_t *paths_resource_dir(void)  { return g_resDir; }
 BOOL paths_packaged(void)                { return g_packaged; }
 const wchar_t *paths_launch_exe(void)    { return g_launch[0] ? g_launch : g_exe; }

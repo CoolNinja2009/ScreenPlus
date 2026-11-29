@@ -37,8 +37,8 @@ cmake --build "$BUILD"
 OUT="$BUILD/src/linux"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
-# The programs and Homebrew's libraries are bundled and signed outside the app: codesign takes a program in
-# Contents/MacOS as the whole bundle's, and the samples and fonts beside it can't be signed
+# The programs and Homebrew's libraries are bundled and signed outside the app (dylibbundler rewrites them), then
+# copied in, and the bundle is signed last
 PRE="$BUILD/pre"
 rm -rf "$PRE"
 mkdir -p "$PRE/MacOS" "$PRE/Frameworks"
@@ -46,8 +46,10 @@ for f in screenplus screenplus-engine screenplus-bare-ui screenplus-depth.so; do
     if [ -f "$OUT/$f" ]; then cp "$OUT/$f" "$PRE/MacOS/"; else echo "note: $f was not built"; fi
 done
 [ -f "$PRE/MacOS/screenplus-bare-ui" ] || { echo "The Bare window didn't build (it needs SDL3 3.4+)" >&2; exit 1; }
-cp resources/depth.html resources/splat.html "$APP/Contents/MacOS/"
-cp -R resources/fonts samples "$APP/Contents/MacOS/"
+# Data goes in Contents/Resources (paths_resource_dir): codesign can't seal a bundle with data in Contents/MacOS,
+# and macOS then calls the app "damaged"
+cp resources/depth.html resources/splat.html "$APP/Contents/Resources/"
+cp -R resources/fonts samples "$APP/Contents/Resources/"
 cp src/linux/kde/org.screenplus.wallpaper/contents/ui/pointer.js "$APP/Contents/Resources/"
 sed "s/@VERSION@/$VERSION/g" src/mac/Info.plist > "$APP/Contents/Info.plist"
 
@@ -70,6 +72,10 @@ dylibbundler -of -cd -b "${BINS[@]}" -d "$PRE/Frameworks" -p @executable_path/..
 for f in "$PRE"/MacOS/* "$PRE"/Frameworks/*; do codesign --force --sign - "$f"; done
 cp "$PRE"/MacOS/* "$APP/Contents/MacOS/"
 cp "$PRE"/Frameworks/* "$APP/Contents/Frameworks/"
+# Then the bundle itself (ad hoc), which seals Contents/Resources; without it Gatekeeper says "damaged" instead of
+# offering Open Anyway
+codesign --force --sign - "$APP"
+codesign --verify --deep --strict "$APP" || { echo "The app's signature doesn't verify" >&2; exit 1; }
 DMG="$BUILD/ScreenPlus-$VERSION-macos.dmg"
 rm -f "$DMG"
 STAGE=$(mktemp -d)

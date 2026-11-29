@@ -72,7 +72,7 @@ window's see-through glass (`mac_glass.m`) is off unless `SP_MAC_GLASS=glass|blu
   pictures/GIFs, WKWebView for pages (and for videos AVFoundation refuses: WebM/MKV), app wallpapers started with
   `--screenplus-desktop x,y,w,h` (Bare's `.parent` has no macOS side yet). The shared headers' `BOOL` is `SP_BOOL` there.
   `html_mouse`: a global mouse monitor + `pointer.js` while the pointer is over the bare desktop.
-- Socket `$TMPDIR/screenplus.sock`; data `~/Library/Application Support/ScreenPlus`; start at login is
+- Socket `$TMPDIR/screenplus.sock` (`/tmp/screenplus.sock-<uid>` when that is over sun_path's 104 bytes); shipped files (samples, fonts, depth/splat.html) in `Contents/Resources` (`paths_resource_dir`), and `build-mac.sh` signs the whole bundle; data `~/Library/Application Support/ScreenPlus`; start at login is
   `~/Library/LaunchAgents/org.screenplus.agent.plist`; opening the app from Finder runs `screenplus show`.
   ONNX Runtime: NuGet's CPU package (osx-arm64 dylib, pinned in depth.c), unpacked with `unzip`.
 - Window: the Bare one only (SDL3 GPU on Metal). The classic window (screenplus-ui.so) isn't built (`SCREENPLUS_UI`

@@ -8,10 +8,13 @@
 # Bash 3.2 (macOS's own). Keys: y = yes, n = no, s = skip; after n you can type what you saw.
 set -u
 KIT="$(cd "$(dirname "$0")" && pwd)"
+[ -d "$KIT/Screen+.app" ] || [ ! -d "/Volumes/Screen+/Screen+.app" ] || KIT="/Volumes/Screen+"   # a copy run from elsewhere
 MEDIA="$KIT/media"
 [ -d "$MEDIA" ] || MEDIA="$KIT/mac-test-media"
 STAMP=$(date +%Y%m%d-%H%M)
-OUT="$(mktemp -d)/screenplus-test-$STAMP"
+# A short path: the test's socket lives under it, and sun_path is 104 bytes (macOS's mktemp -d ignores TMPDIR, and
+# its default folder is long)
+OUT="$(mktemp -d /tmp/sp.XXXX)/screenplus-test-$STAMP"
 mkdir -p "$OUT"
 RES="$OUT/results.tsv"
 LOG="$OUT/run.log"
@@ -48,18 +51,19 @@ if [ -d "$KIT/Screen+.app" ] && [ "$KIT" != /Applications ]; then
     NEW=$(defaults read "$KIT/Screen+.app/Contents/Info" CFBundleShortVersionString 2>/dev/null)
     OLD=$(defaults read "$APP/Contents/Info" CFBundleShortVersionString 2>/dev/null)
     say "Installing Screen+ $NEW into /Applications${OLD:+ (replacing $OLD)}"
-    pkill -f "/Screen+.app/Contents/MacOS/screenplus" 2>/dev/null; sleep 1
+    pkill -f "/Screen\+.app/Contents/MacOS/screenplus" 2>/dev/null; sleep 1
     rm -rf "$APP" && cp -R "$KIT/Screen+.app" /Applications/ || { say "${R}Could not copy the app into /Applications${N}"; exit 1; }
 fi
 [ -d "$APP" ] || { say "${R}Screen+.app isn't in /Applications. Open the .dmg and run this from it.${N}"; exit 1; }
 xattr -cr "$APP" 2>/dev/null       # unsigned test build: no "damaged app" prompt
 BIN="$APP/Contents/MacOS"
 SP="$BIN/screenplus"
+PBIN="${BIN//+/\\+}"   # pgrep/pkill -f take a regex: the "+" in Screen+.app must be escaped
 
 # A real copy may be running: stop it now, offer to start it again at the end
 REAL_RUNNING=0
-if pgrep -f "$BIN/screenplus" >/dev/null 2>&1; then REAL_RUNNING=1; "$SP" stop --quiet >/dev/null 2>&1; sleep 2; fi
-pkill -f "$BIN/screenplus" 2>/dev/null
+if pgrep -f "$PBIN/screenplus" >/dev/null 2>&1; then REAL_RUNNING=1; "$SP" stop --quiet >/dev/null 2>&1; sleep 2; fi
+pkill -f "$PBIN/screenplus" 2>/dev/null
 
 ORIG_TMPDIR="${TMPDIR:-}"
 export SCREENPLUS_DATA_DIR="$OUT/data" TMPDIR="$OUT/tmp/"
@@ -95,7 +99,7 @@ watch_proc() {
     WATCH="max ${max} MB, avg cpu $(echo "scale=1; $cpu / $n" | bc)%"
     return 0
 }
-engine_up() { pgrep -f "$BIN/screenplus-engine" >/dev/null; }
+engine_up() { pgrep -f "$PBIN/screenplus-engine" >/dev/null; }
 shown() { grep -h "engine: '" "$SCREENPLUS_DATA_DIR"/logs/*.log 2>/dev/null | tail -1; }
 
 # ------------------------------------------------------------------ CLI and service
@@ -106,6 +110,9 @@ spc paths && result cli.paths PASS || result cli.paths FAIL
 spc tools; result cli.tools INFO "$("$SP" tools 2>&1 | tr '\n' ' ' | cut -c1-120)"
 if spc start; then sleep 3; fi
 if "$SP" status >/dev/null 2>&1; then result service.start PASS; else result service.start FAIL "status doesn't answer"; fi
+# The test's own settings: a laptop on battery would freeze every video, and Terminal covering the desktop while the
+# tester answers would pause it (and its sound)
+spc settings set pause_on_battery off; spc settings set pause_when_covered off
 spc status --json; spc displays; spc settings
 result displays INFO "$("$SP" displays 2>&1 | tr '\n' ' ' | cut -c1-160)"
 
@@ -116,7 +123,7 @@ wallpaper() {   # wallpaper <id> <file> <question>
     if ! spc import "$f" --apply; then result "$id.import" FAIL "import failed (see cli.txt)"; return; fi
     sleep 4
     if engine_up; then result "$id.engine" PASS "$(shown)"; else result "$id.engine" FAIL "screenplus-engine not running"; fi
-    watch_proc "$BIN/screenplus-engine" 8 3000 "$id"; result "$id.perf" INFO "$WATCH"
+    watch_proc "$PBIN/screenplus-engine" 8 3000 "$id"; result "$id.perf" INFO "$WATCH"
     ask "$id" "$3"
 }
 step "Wallpapers (look at your desktop; move windows aside if needed)"
@@ -175,25 +182,25 @@ else result displays.multi SKIP "one display"; fi
 
 # ------------------------------------------------------------------ the window
 step "The Screen+ window"
-pkill -f "$BIN/screenplus-bare-ui" 2>/dev/null
+pkill -f "$PBIN/screenplus-bare-ui" 2>/dev/null
 spc show; sleep 5
-if pgrep -f "$BIN/screenplus-bare-ui" >/dev/null; then
-    watch_proc "$BIN/screenplus-bare-ui" 15 2500 window; result window.perf INFO "$WATCH"
+if pgrep -f "$PBIN/screenplus-bare-ui" >/dev/null; then
+    watch_proc "$PBIN/screenplus-bare-ui" 15 2500 window; result window.perf INFO "$WATCH"
     ask window "Did the Screen+ window open, showing the test library (a few wallpapers), and does it look right?"
     ask window.use "Click through Library, Customise, Store and Settings. Does everything respond without freezing?"
     ask window.drag "Can you move the window by dragging its top area, and resize it from a corner?"
 else result window FAIL "screenplus-bare-ui didn't start"; fi
-pkill -f "$BIN/screenplus-bare-ui" 2>/dev/null; sleep 1
+pkill -f "$PBIN/screenplus-bare-ui" 2>/dev/null; sleep 1
 
 for g in blur glass; do        # the see-through window (off by default: glass crashed on 2026-11-27)
     step "Window with SP_MAC_GLASS=$g (experimental; it is stopped if memory runs away)"
     SP_MAC_GLASS=$g "$BIN/screenplus-bare-ui" > "$OUT/window-$g.txt" 2>&1 &
     sleep 3
-    if watch_proc "$BIN/screenplus-bare-ui" 20 2500 "glass-$g"; then
+    if watch_proc "$PBIN/screenplus-bare-ui" 20 2500 "glass-$g"; then
         result "window.$g.perf" PASS "$WATCH"
         ask "window.$g" "Does the window show a frosted / glass background with your desktop blurred behind it (no black box)?"
     else result "window.$g.perf" FAIL "$WATCH"; fi
-    pkill -f "$BIN/screenplus-bare-ui" 2>/dev/null; sleep 1
+    pkill -f "$PBIN/screenplus-bare-ui" 2>/dev/null; sleep 1
 done
 
 # ------------------------------------------------------------------ Store, start at login, stop
@@ -207,7 +214,7 @@ cp "$HOME/Library/LaunchAgents/org.screenplus.agent.plist" "$OUT/" 2>/dev/null
 
 step "Stopping"
 spc stop; sleep 3
-if pgrep -f "$BIN/screenplus" >/dev/null; then result stop FAIL "processes still running"; pkill -f "$BIN/screenplus"
+if pgrep -f "$PBIN/screenplus" >/dev/null; then result stop FAIL "processes still running"; pkill -f "$PBIN/screenplus"
 else result stop PASS; fi
 ask stop.desktop "Is your normal macOS wallpaper back?"
 
@@ -226,16 +233,25 @@ P=$(grep -c $'\tPASS\t' "$RES"); F=$(grep -c $'\tFAIL\t' "$RES"); S=$(grep -c $'
     echo "macOS $OS, $CHIP, $NDISP display(s), Screen+ $("$SP" version 2>&1 | head -1)"
     grep -v $'\tPASS\t' "$RES" | awk -F'\t' '{printf "- %s %s: %s\n", $2, $1, $3}'
 } > "$OUT/summary.txt"
-ZIP="$HOME/Desktop/screenplus-test-$STAMP.zip"
-(cd "$(dirname "$OUT")" && zip -qr "$ZIP" "$(basename "$OUT")")
+# The Desktop first; Terminal may not be allowed to write there (Privacy & Security), so then home, then /tmp
+ZIP=""
+for d in "$HOME/Desktop" "$HOME" /tmp; do
+    z="$d/screenplus-test-$STAMP.zip"
+    (cd "$(dirname "$OUT")" && zip -qr "$z" "$(basename "$OUT")") 2>>"$LOG" && [ -s "$z" ] && { ZIP=$z; break; }
+done
 pbcopy < "$OUT/summary.txt" 2>/dev/null
 
 step "Done"
 cat "$OUT/summary.txt"
 echo
-say "${B}Please send this file back:${N} $ZIP"
+if [ -n "$ZIP" ]; then
+    say "${B}Please send this file back:${N} $ZIP"
+    open -R "$ZIP" 2>/dev/null
+else
+    say "${R}Couldn't make the zip.${N} Please send this folder instead: $OUT"
+    open "$OUT" 2>/dev/null
+fi
 say "(The summary above is also on your clipboard, ready to paste into a message.)"
-open -R "$ZIP" 2>/dev/null
 unset SCREENPLUS_DATA_DIR; export TMPDIR="$ORIG_TMPDIR"
 if [ $REAL_RUNNING = 1 ]; then
     printf 'Start your own Screen+ again? [y/n] ' > /dev/tty; read -r a < /dev/tty

@@ -92,7 +92,9 @@ static int connect_service(void) {
     const char *dir = getenv("TMPDIR");                     /* src/linux/run.c */
     size_t dl = dir ? strlen(dir) : 0;
     int n = dl ? snprintf(a.sun_path, sizeof a.sun_path, "%s%sscreenplus.sock", dir, dir[dl - 1] == '/' ? "" : "/")
-               : snprintf(a.sun_path, sizeof a.sun_path, "/tmp/screenplus.sock-%u", (unsigned)getuid());
+               : -1;
+    if (n <= 0 || (size_t)n >= sizeof a.sun_path)           /* too long: the service's fallback too */
+        n = snprintf(a.sun_path, sizeof a.sun_path, "/tmp/screenplus.sock-%u", (unsigned)getuid());
     if (n <= 0 || (size_t)n >= sizeof a.sun_path) return -1;
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd >= 0) fcntl(fd, F_SETFD, FD_CLOEXEC);

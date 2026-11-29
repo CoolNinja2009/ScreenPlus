@@ -59,7 +59,7 @@ static void set_status(int busy, int percent, int pending, const wchar_t *text)
     ReleaseSRWLockExclusive(&g_lock);
 }
 
-static void samples_dir(wchar_t *out, size_t cap) { path_join(out, cap, paths_exe_dir(), L"samples"); }
+static void samples_dir(wchar_t *out, size_t cap) { path_join(out, cap, paths_resource_dir(), L"samples"); }
 
 /* ---------------------------------------------------------------- worker thread */
 

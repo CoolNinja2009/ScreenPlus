@@ -515,7 +515,7 @@ int library_auto_import_lively(void)
 int library_add_samples(void)
 {
     wchar_t root[SP_MAX_PATH], sub[SP_MAX_PATH], entry[SP_MAX_PATH];
-    path_join(root, SP_COUNTOF(root), paths_exe_dir(), L"samples");
+    path_join(root, SP_COUNTOF(root), paths_resource_dir(), L"samples");
     library_migrate_samples();   /* entries of a sample's page become its program first, so it isn't added twice */
     ImportStats st = { 0 };
     static const wchar_t *first[] = { L"Singularity", L"KoiPond", L"Aurora" };
