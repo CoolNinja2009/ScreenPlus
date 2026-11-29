@@ -54,7 +54,9 @@ Wide format strings use `%ls`; `%s` is a narrow string on Linux, a wide one on W
 Apple silicon, macOS 12+. Built from `src/linux/CMakeLists.txt` (`if(APPLE)`): the Linux service and CLI unchanged
 apart from `#ifdef __APPLE__`, so Linux changes reach the Mac too. No Mac on the dev PC: a tester runs
 `bash scripts/build-mac.sh [--run]` (brew deps, `Screen+.app`, dylibbundler, ad-hoc codesign, `.dmg`) and sends back
-`scripts/mac-report.sh`'s zip. No CI builds macOS for now (the user's choice); a tester gets a source zip with
+`scripts/mac-report.sh`'s zip. A tester with only the .dmg runs its `Test Screen+.command` (`scripts/mac-test.sh`: isolated data dir and
+socket, test media made by build-mac.sh, yes/no questions, a memory watchdog; zip and summary on the Desktop). The
+window's see-through glass (`mac_glass.m`) is off unless `SP_MAC_GLASS=glass|blur`: Liquid Glass crashed on 2026-11-27. No CI builds macOS for now (the user's choice); a tester gets a source zip with
 `Bare/` beside `ScreenPlus/` (build-mac.sh uses it). Syntax-check C here with zig:
 `python -m pip install ziglang`, `zig cc -target aarch64-macos -fsyntax-only -include src/mac/posix_mac.h ...`
 (no framework headers, so not desktop_mac.c or the .m).

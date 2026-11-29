@@ -1,7 +1,8 @@
 /* mac_glass.m: the macOS desktop behind the Bare window. Bare copies the desktop only on Windows
  * (bare_window_backdrop); here the window is see-through and macOS's own material sits behind what Bare draws:
  * Liquid Glass (NSGlassEffectView, macOS 26) or else the behind-window blur (NSVisualEffectView).
- * SP_MAC_GLASS=blur picks the blur on macOS 26 too, SP_MAC_GLASS=off the plain background. */
+ * Off unless asked for: the Liquid Glass window crashed and ran out of memory on a tester's Mac (2026-11-27), while
+ * the plain one works. SP_MAC_GLASS=glass tries Liquid Glass, SP_MAC_GLASS=blur the behind-window blur. */
 #import <Cocoa/Cocoa.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,7 +12,7 @@
 static const char *mode(void)
 {
     const char *m = getenv("SP_MAC_GLASS");
-    return m && *m ? m : "glass";
+    return m && *m ? m : "off";
 }
 
 int sp_mac_glass_wanted(void)

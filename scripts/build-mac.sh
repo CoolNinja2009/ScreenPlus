@@ -75,6 +75,34 @@ rm -f "$DMG"
 STAGE=$(mktemp -d)
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
+# The tester's kit beside the app: the test suite (mac-test.sh) and its media, made here with Homebrew's ffmpeg
+cp scripts/mac-test.sh "$STAGE/Test Screen+.command"
+chmod +x "$STAGE/Test Screen+.command"
+M="$STAGE/media"
+mkdir -p "$M"
+FF="ffmpeg -hide_banner -loglevel error -y"
+$FF -f lavfi -i testsrc=s=1920x1080:r=30:d=12 -f lavfi -i sine=f=440:d=12 -c:v libx264 -pix_fmt yuv420p -crf 26 \
+    -c:a aac -b:a 96k -shortest "$M/video-h264.mp4" || echo "note: no h264 test video"
+$FF -f lavfi -i testsrc2=s=1920x1080:r=30:d=10 -c:v libx265 -tag:v hvc1 -pix_fmt yuv420p -crf 30 "$M/video-hevc.mov" \
+    || echo "note: no hevc test video"
+$FF -f lavfi -i smptebars=s=1280x720:r=30:d=8 -c:v libvpx-vp9 -b:v 1M "$M/video-vp9.webm" || echo "note: no vp9 test video"
+$FF -f lavfi -i gradients=s=2560x1440:d=1 -frames:v 1 "$M/picture.png" || echo "note: no test picture"
+$FF -f lavfi -i testsrc=s=480x270:r=10:d=3 "$M/anim.gif" || echo "note: no test gif"
+cat > "$STAGE/How to test.txt" <<'TXT'
+Thanks for testing Screen+ on macOS!
+
+1. Open Terminal (Cmd+Space, type Terminal).
+2. Paste this line and press Return:
+
+   bash "/Volumes/Screen+/Test Screen+.command"
+
+It installs Screen+ into Applications, then walks you through ~10 minutes of checks:
+it changes your desktop wallpaper a few times and asks yes/no questions about what you see.
+Your own Screen+ library and settings are not touched.
+
+At the end a zip appears on your Desktop (screenplus-test-....zip). Please send that file back.
+A short summary is also copied to your clipboard so you can paste it in a message.
+TXT
 hdiutil create -quiet -volname "Screen+" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
 rm -rf "$STAGE"
 echo

@@ -25,6 +25,10 @@ jobs:
           "$APP/screenplus" version
           "$APP/screenplus" help | head -5
           otool -L "$APP"/screenplus* | grep -v "/System/\|/usr/lib/\|@executable_path" || true
+          hdiutil attach -nobrowse -mountpoint /tmp/sp build-mac/*.dmg
+          ls -la /tmp/sp /tmp/sp/media
+          bash -n "/tmp/sp/Test Screen+.command"
+          hdiutil detach /tmp/sp
       - uses: actions/upload-artifact@v4
         with:
           name: ScreenPlus-macos
