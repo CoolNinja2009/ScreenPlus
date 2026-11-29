@@ -45,6 +45,7 @@ static void engine_start(void)
     free(dir);
     pid_t pid = fork();
     if (pid == 0) {
+        signal(SIGUSR1, SIG_IGN);       /* kept across exec: a reload sent before the engine listens must not kill it */
         execl(path, path, (char *)NULL);
         _exit(127);
     }
@@ -85,7 +86,7 @@ static void engine_watch(void)
         }
         if (WIFEXITED(st) && WEXITSTATUS(st) == 127) {
             str_copy(g_app.engineError, SP_COUNTOF(g_app.engineError), g_desk == DESK_MAC ? L"screenplus-engine could not be started; reinstall Screen+"
-                     : L"screenplus-engine could not be started; are GTK 4, gtk4-layer-shell, libmpv and WebKitGTK installed?");
+                     : L"screenplus-engine could not be started; are GTK 4, libmpv and WebKitGTK installed?");
             g_app.engineGaveUp = 1;
             return;
         }
@@ -185,7 +186,8 @@ static int g_desktopGone, g_desktopBack;
 void app_refresh_monitors(void)
 {
     MonitorInfo m[SP_MAX_MONITORS];
-    int n = g_desk == DESK_KDE ? kde_monitors(m, SP_MAX_MONITORS) : g_desk == DESK_HYPRLAND ? hypr_monitors(m, SP_MAX_MONITORS) : 0;
+    int n = g_desk == DESK_KDE ? kde_monitors(m, SP_MAX_MONITORS) : g_desk == DESK_HYPRLAND ? hypr_monitors(m, SP_MAX_MONITORS)
+          : g_desk == DESK_X11 ? x11_monitors(m, SP_MAX_MONITORS) : 0;
 #ifdef __APPLE__
     if (g_desk == DESK_MAC) n = mac_monitors(m, SP_MAX_MONITORS);
 #endif
@@ -648,7 +650,7 @@ int service_main(void)
     log_init(L"screenplus");
     g_desk = desktop_detect();
     if (g_desk == DESK_UNKNOWN) {
-        LOGE(L"unsupported desktop: Screen+ for Linux runs on KDE Plasma and Hyprland");
+        LOGE(L"unsupported desktop: Screen+ for Linux runs on KDE Plasma, Hyprland and X11 desktops such as XFCE");
         return 1;
     }
     int ls = listen_socket();

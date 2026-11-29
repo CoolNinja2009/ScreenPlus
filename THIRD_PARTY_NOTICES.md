@@ -89,6 +89,15 @@ folder keeps its own license file and its source link (`LivelyInfo.json`).
 | `zmijuhra.1n3` | Music TV (LQ) | rocksdanister | MIT |
 | `NullSaint` | NULL//SAINT | Screen+ | MIT; its photo `media/neon-streets.jpg` ("Neon streets", Unsplash via Wikimedia Commons) is CC0 1.0 |
 
+## Bare — MIT
+
+The Bare window (`screenplus-bare-ui`) and the sample app wallpapers are built on Bare, Copyright (c) 2026 CoolN,
+MIT License. https://github.com/CoolNinja2009/Bare
+
+Bare brings in SDL 3 (zlib), Diligent Core (Apache License 2.0, https://github.com/DiligentGraphics/DiligentCore),
+stb (MIT / public domain, https://github.com/nothings/stb), and the Inter and JetBrains Mono fonts (SIL Open Font
+License 1.1).
+
 ## Windows SDK / system components
 
 Direct3D 11, DXGI, Direct2D, DirectWrite, WIC, WASAPI, DWM and the Segoe fonts are part of

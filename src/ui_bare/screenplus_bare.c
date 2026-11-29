@@ -104,8 +104,9 @@ static const char *file_name(const char *path) {
     return s ? s + 1 : path;
 }
 
-/* Pictures are kept at these sizes (pixels, cropped to 16:9); moving ones keep PIC_FRAMES frames. */
-enum { PIC_W = 320, PIC_H = 180, PIC_BIG_W = 640, PIC_BIG_H = 360, PIC_FRAMES = 24 };
+/* Pictures are kept at these sizes (pixels, cropped to 16:9); moving ones keep PIC_FRAMES frames: every frame of a
+ * recorded preview (40, preview_capture.c), since keeping fewer drops them unevenly and the picture judders. */
+enum { PIC_W = 320, PIC_H = 180, PIC_BIG_W = 640, PIC_BIG_H = 360, PIC_FRAMES = 40 };
 
 static bool has_ext(const char *path, const char *const *exts) {
     const char *dot = strrchr(path, '.');
@@ -146,7 +147,7 @@ static BareImage wallpaper_picture(const SpModel *m, const JVal *w, bool big) {
     if (m->picture) return picture_file(m, thumb, big, &failed);
     bool url = !strncmp(path, "http://", 7) || !strncmp(path, "https://", 8);
     char cand[7][1100];
-    int n = 0;
+    int n = 0, rec = -1;   /* rec: the recorded GIF's place */
     if (!url && (!strcmp(type, "image") || !strcmp(type, "video"))) {
         snprintf(cand[n++], sizeof cand[0], "%s", path);
     } else {
@@ -158,28 +159,34 @@ static BareImage wallpaper_picture(const SpModel *m, const JVal *w, bool big) {
             snprintf(cand[n++], sizeof cand[0], "%.*slively_p.gif", dir, path);
             snprintf(cand[n++], sizeof cand[0], "%.*spreview.gif", dir, path);
         }
-        if (*previews && *id) snprintf(cand[n++], sizeof cand[0], "%s%c%s.gif", previews, SP_SLASH, id);
+        if (*previews && *id) rec = n, snprintf(cand[n++], sizeof cand[0], "%s%c%s.gif", previews, SP_SLASH, id);
     }
     if (has_ext(thumb, k_still_ext)) snprintf(cand[n++], sizeof cand[0], "%s", thumb);
     if (*previews && *id && strcmp(type, "image") && strcmp(type, "video"))
         snprintf(cand[n++], sizeof cand[0], "%s%c%s.jpg", previews, SP_SLASH, id);
     /* the first that loads; while one loads, the ones after it get their chance */
-    bool none = true;
-    for (int i = 0; i < n; i++) {
-        BareImage img = picture_file(m, cand[i], big, &failed);
-        if (img) return img;
-        if (!failed) none = false;
+    bool none = true, unrecorded = false;
+    BareImage img = 0;
+    for (int i = 0; i < n && !img; i++) {
+        img = picture_file(m, cand[i], big, &failed);
+        if (img || !failed) none = false;
+        else if (i == rec) unrecorded = true;
     }
-    /* a page with no picture at all: the service records one (once; the pictures are tried again meanwhile) */
+    /* a page with no picture at all, or a program with no recording (what it ships is only a still): the service
+     * records one (once; the pictures are tried again meanwhile) */
+    bool ask = !strcmp(type, "app") ? unrecorded : none;
     static BareId asked[256];
     static int asked_count;
-    if (none && *previews && *id && !url && strcmp(type, "image") && strcmp(type, "video") && asked_count < 256) {
+    if (ask && *previews && *id && !url && strcmp(type, "image") && strcmp(type, "video") && asked_count < 256) {
         BareId h = bare_id(id);
-        for (int i = 0; i < asked_count; i++) if (asked[i] == h) return 0;
-        asked[asked_count++] = h;
-        RUN(m, "preview", id);
+        bool seen = false;
+        for (int i = 0; i < asked_count; i++) seen |= asked[i] == h;
+        if (!seen) {
+            asked[asked_count++] = h;
+            RUN(m, "preview", id);
+        }
     }
-    return 0;
+    return img;
 }
 
 /* Whether a box drawn last frame at `r` is on screen (not yet drawn: no). */
@@ -1901,6 +1908,11 @@ static void customise_upscale(SpView *v, const SpModel *m) {
 }
 
 /* Make wallpaper cooler: interactive depth, and the models to make it with. */
+/* SHARP_HOWTO / SHARP_WHICH in app.h, narrow: SHARP picked with no file shows them ("sharp page" opens SHARP_URL). */
+#define SHARP_HOWTO_A "Its licence doesn't let Screen+ include it. On the download page, open the fp16 folder and download model.onnx and model.onnx.data into one folder (1.3 GB). Then choose model.onnx."
+#define SHARP_WHICH_A "Pick fp16: it looks the same as fp32 at half the size. Low on memory: int4. Not int8 or fp8: they look wrong or don't run."
+static bool sharp_help;
+
 static void customise_cool(SpView *v, const SpModel *m) {
     const JVal *c = m->cool;
     bool cool = json_bool(json_get(c, "cool"), 0), busy = json_bool(json_get(c, "busy"), 0);
@@ -1969,7 +1981,36 @@ static void customise_cool(SpView *v, const SpModel *m) {
                     sp_label(st, 13.5f, sp.dim, BARE_REGULAR);
                 }
             }
-            if (s.clicked && !off && !busy) CRUN("cool", "on", json_str(json_get(md, "key"), ""));
+            bool user = json_bool(json_get(md, "user"), 0);
+            if (user && ready) sharp_help = false;
+            if (s.clicked && !off && !busy) {
+                if (user && !ready) sharp_help = true;         /* no file yet: how to get it first */
+                else CRUN("cool", "on", json_str(json_get(md, "key"), ""));
+            }
+        }
+        if (sharp_help && !busy) {
+            divider();
+            bare_column(.width = BARE_GROW, .pad = { 18, 22, 20, 68 }, .gap = 10) {
+                bare_row(.gap = 10, .align = BARE_CENTER) {
+                    sp_icon(SPI_DOWNLOAD, 16, sp.accent);
+                    sp_label("SHARP isn't included", 17, sp.ink, BARE_MEDIUM);
+                }
+                bare_text(SHARP_HOWTO_A, .size = 15, .color = sp.ink);
+                bare_text(SHARP_WHICH_A, .size = 14, .color = sp.dim);
+                bare_row(.width = BARE_GROW, .gap = 10, .align = BARE_CENTER, .pad = { 6, 0, 0, 0 }) {
+                    if (sp_button(ID("cus.sharp.page"), SPI_LINK, "Open download page", SP_BTN_PRIMARY).clicked) RUN(m, "sharp", "page");
+                    if (sp_button(ID("cus.sharp.pick"), SPI_FOLDER, "Choose model.onnx…", SP_BTN_GLASS).clicked)
+                        bare_file_dialog(ID("dlg.sharp"), BARE_FILE_OPEN, "ONNX model:onnx", NULL);
+                    bare_box(.width = BARE_GROW);
+                    if (sp_button(ID("cus.sharp.no"), NULL, "Cancel", SP_BTN_PLAIN).clicked) sharp_help = false;
+                }
+            }
+        }
+        const char *f = bare_file_chosen(ID("dlg.sharp"));
+        if (f && *f) {
+            sharp_help = false;
+            RUN(m, "sharp", f);
+            CRUN("cool", "on", "sharp");
         }
     }
 }
@@ -2450,15 +2491,13 @@ static void settings(SpView *v, const SpModel *m) {
             ROW(IDI("set.row", i), r->icon, r->title, NULL) { setting_control(m, r, i); }
         }
         if (open) bare_close_();
-        if (want(search, "About version classic window", "About")) {
+        if (want(search, "About version", "About")) {
             bare_box(.height = 8);
             section("About");
             CARD(ID("set.about")) {
                 char ver[64];
                 snprintf(ver, sizeof ver, "Screen+ %s  \xC2\xB7  Bare UI beta", json_str(json_get(m->status, "version"), ""));
-                ROW(ID("set.about.row"), SPI_INFO, ver, NULL) {
-                    if (sp_button(ID("set.classic"), SPI_OPEN, "Classic window", SP_BTN_GLASS).clicked) RUN(m, "ui", "classic");
-                }
+                ROW(ID("set.about.row"), SPI_INFO, ver, NULL) {}
             }
         }
     }

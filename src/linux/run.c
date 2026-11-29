@@ -16,12 +16,19 @@ DesktopKind desktop_detect(void)
     if (getenv("HYPRLAND_INSTANCE_SIGNATURE")) return DESK_HYPRLAND;
     if (d && strcasestr(d, "hyprland")) return DESK_HYPRLAND;
     if ((d && strcasestr(d, "kde")) || getenv("KDE_FULL_SESSION")) return DESK_KDE;
+    if (d && strcasestr(d, "gnome")) return DESK_UNKNOWN;          /* Mutter keeps its own background */
+    const char *t = getenv("XDG_SESSION_TYPE");
+    if ((t && !strcmp(t, "x11")) || (getenv("DISPLAY") && !getenv("WAYLAND_DISPLAY"))) return DESK_X11;
     return DESK_UNKNOWN;
 #endif
 }
 
 const char *desktop_name(DesktopKind k)
 {
+    if (k == DESK_X11) {
+        const char *d = getenv("XDG_CURRENT_DESKTOP");
+        return d && d[0] ? d : "X11";
+    }
     return k == DESK_KDE ? "KDE Plasma" : k == DESK_HYPRLAND ? "Hyprland" : k == DESK_MAC ? "macOS" : "unsupported desktop";
 }
 

@@ -1857,7 +1857,8 @@ static void draw_settings(Ui *u, float cx, float cw)
         int v[] = { s->bareUi };
         y = toggle_group(u, x, y, w, idx, l, NULL, v, 1);
     }
-    if (sf_want(u, L"Auto update", L"version")) {
+    /* A Store copy: the Store updates it and its samples, and it has no screensaver (paths_packaged). */
+    if (!paths_packaged() && sf_want(u, L"Auto update", L"version")) {
         y = sf_place(u, x, y);
         UpdateState us;
         update_get(&us);
@@ -1868,7 +1869,7 @@ static void draw_settings(Ui *u, float cx, float cw)
         ui_toggle(HIT_ID(HK_TOGGLE, TOG_AUTO_UPDATE), x + w - 62, y + 19, TOG_AUTO_UPDATE, s->autoUpdate);
         y += 62 + 10;
     }
-    if (sf_want(u, L"Sample wallpaper updates", NULL)) {
+    if (!paths_packaged() && sf_want(u, L"Sample wallpaper updates", NULL)) {
         y = sf_place(u, x, y);
         SamplesState ss;                 /* Update once a check found changes; with the toggle on they update by themselves */
         samples_get(&ss);
@@ -1975,62 +1976,63 @@ static void draw_settings(Ui *u, float cx, float cw)
     }
 
 #ifdef _WIN32
-    sf_section(u, L"SCREENSAVER", NULL);
-    ScrState st;
-    scr_query(&st);
-    {
-        int on = st.ours && st.active;
-        int idx[] = { TOG_SCR_ENABLE };
-        const wchar_t *l[] = { L"Use Screen+ as the screensaver" };
-        const wchar_t *d[] = { st.policy ? L"Managed by your organisation" : !on && st.active ? L"Another screensaver is in use" : NULL };
-        int v[] = { on };
-        y = toggle_group(u, x, y, w, idx, l, d, v, 1);
+    if (!paths_packaged()) {
+        sf_section(u, L"SCREENSAVER", NULL);
+        ScrState st;
+        scr_query(&st);
+        {
+            int on = st.ours && st.active;
+            int idx[] = { TOG_SCR_ENABLE };
+            const wchar_t *l[] = { L"Use Screen+ as the screensaver" };
+            const wchar_t *d[] = { st.policy ? L"Managed by your organisation" : !on && st.active ? L"Another screensaver is in use" : NULL };
+            int v[] = { on };
+            y = toggle_group(u, x, y, w, idx, l, d, v, 1);
+        }
+        if (sf_want(u, L"Wallpaper", NULL)) {
+            y = sf_place(u, x, y);
+            ui_glass(rectf(x, y, w, 62), 14, 0, 0);
+            WallpaperEntry *se = config_find(&g_app.cfg, config_screensaver(&g_app.cfg));
+            const wchar_t *d1 = !se ? L"None" : g_app.cfg.screensaver[0] ? se->name : L"Same as the desktop";
+            float bp = ui_button_width(L"Preview", GL_PLAY), bc = ui_button_width(L"Choose…", 0);
+            row_label(u, x, y, w - bp - bc - 60, L"Wallpaper", d1);
+            ui_button(HIT_ID(HK_SCR_PREVIEW, 0), rectf(x + w - 18 - bp, y + 14, bp, 34), L"Preview", GL_PLAY, BTN_SECONDARY);
+            ui_button(HIT_ID(HK_SCR_CHOOSE, 0), rectf(x + w - 26 - bp - bc, y + 14, bc, 34), L"Choose…", 0, BTN_SECONDARY);
+            y += 62 + 10;
+        }
+        if (sf_want(u, L"Start after (minutes)", L"timeout")) {
+            y = sf_place(u, x, y);
+            static const wchar_t *mins[] = { L"1", L"3", L"5", L"10", L"15", L"30" };
+            static const int minv[] = { 1, 3, 5, 10, 15, 30 };
+            int cur = -1;
+            for (int i = 0; i < 6; i++) if (st.timeoutSec == minv[i] * 60) cur = i;
+            ui_glass(rectf(x, y, w, 62), 14, 0, 0);
+            row_label(u, x, y, w - 6 * 46 - 40, L"Start after (minutes)", NULL);
+            segmented(u, x + w - 18 - 6 * 46, y + 15, HK_SCR_TIMEOUT, mins, 6, cur, 46, minv);
+            y += 62 + 10;
+        }
+        if (sf_want(u, L"Displays", L"span primary monitor")) {
+            y = sf_place(u, x, y);
+            static const wchar_t *dopts[] = { L"All", L"Span", L"Primary" };
+            ui_glass(rectf(x, y, w, 62), 14, 0, 0);
+            row_label(u, x, y, w - 3 * 84 - 40, L"Displays", NULL);
+            segmented(u, x + w - 18 - 3 * 84, y + 15, HK_SCR_DISPLAYS, dopts, 3, (int)s->scrDisplays, 84, NULL);
+            y += 62 + 10;
+        }
+        {
+            int idx2[] = { TOG_SCR_AUDIO, TOG_SCR_MOUSE, TOG_SCR_LOCK };
+            const wchar_t *l2[] = { L"Play sound", L"End on mouse movement", L"Show the sign-in screen on resume" };
+            int v2[] = { s->scrAudio, s->scrExitOnMouse, st.secure };
+            y = toggle_group(u, x, y, w, idx2, l2, NULL, v2, 3);
+        }
+        if (sf_want(u, L"Windows screensaver settings", NULL)) {
+            y = sf_place(u, x, y);
+            ui_glass(rectf(x, y, w, 62), 14, 0, 0);
+            float bw = ui_button_width(L"Open", GL_OPEN);
+            row_label(u, x, y, w - bw - 60, L"Windows screensaver settings", NULL);
+            ui_button(HIT_ID(HK_SCR_WINDOWS, 0), rectf(x + w - 18 - bw, y + 14, bw, 34), L"Open", GL_OPEN, BTN_SECONDARY);
+            y += 62 + 10;
+        }
     }
-    if (sf_want(u, L"Wallpaper", NULL)) {
-        y = sf_place(u, x, y);
-        ui_glass(rectf(x, y, w, 62), 14, 0, 0);
-        WallpaperEntry *se = config_find(&g_app.cfg, config_screensaver(&g_app.cfg));
-        const wchar_t *d1 = !se ? L"None" : g_app.cfg.screensaver[0] ? se->name : L"Same as the desktop";
-        float bp = ui_button_width(L"Preview", GL_PLAY), bc = ui_button_width(L"Choose…", 0);
-        row_label(u, x, y, w - bp - bc - 60, L"Wallpaper", d1);
-        ui_button(HIT_ID(HK_SCR_PREVIEW, 0), rectf(x + w - 18 - bp, y + 14, bp, 34), L"Preview", GL_PLAY, BTN_SECONDARY);
-        ui_button(HIT_ID(HK_SCR_CHOOSE, 0), rectf(x + w - 26 - bp - bc, y + 14, bc, 34), L"Choose…", 0, BTN_SECONDARY);
-        y += 62 + 10;
-    }
-    if (sf_want(u, L"Start after (minutes)", L"timeout")) {
-        y = sf_place(u, x, y);
-        static const wchar_t *mins[] = { L"1", L"3", L"5", L"10", L"15", L"30" };
-        static const int minv[] = { 1, 3, 5, 10, 15, 30 };
-        int cur = -1;
-        for (int i = 0; i < 6; i++) if (st.timeoutSec == minv[i] * 60) cur = i;
-        ui_glass(rectf(x, y, w, 62), 14, 0, 0);
-        row_label(u, x, y, w - 6 * 46 - 40, L"Start after (minutes)", NULL);
-        segmented(u, x + w - 18 - 6 * 46, y + 15, HK_SCR_TIMEOUT, mins, 6, cur, 46, minv);
-        y += 62 + 10;
-    }
-    if (sf_want(u, L"Displays", L"span primary monitor")) {
-        y = sf_place(u, x, y);
-        static const wchar_t *dopts[] = { L"All", L"Span", L"Primary" };
-        ui_glass(rectf(x, y, w, 62), 14, 0, 0);
-        row_label(u, x, y, w - 3 * 84 - 40, L"Displays", NULL);
-        segmented(u, x + w - 18 - 3 * 84, y + 15, HK_SCR_DISPLAYS, dopts, 3, (int)s->scrDisplays, 84, NULL);
-        y += 62 + 10;
-    }
-    {
-        int idx2[] = { TOG_SCR_AUDIO, TOG_SCR_MOUSE, TOG_SCR_LOCK };
-        const wchar_t *l2[] = { L"Play sound", L"End on mouse movement", L"Show the sign-in screen on resume" };
-        int v2[] = { s->scrAudio, s->scrExitOnMouse, st.secure };
-        y = toggle_group(u, x, y, w, idx2, l2, NULL, v2, 3);
-    }
-    if (sf_want(u, L"Windows screensaver settings", NULL)) {
-        y = sf_place(u, x, y);
-        ui_glass(rectf(x, y, w, 62), 14, 0, 0);
-        float bw = ui_button_width(L"Open", GL_OPEN);
-        row_label(u, x, y, w - bw - 60, L"Windows screensaver settings", NULL);
-        ui_button(HIT_ID(HK_SCR_WINDOWS, 0), rectf(x + w - 18 - bw, y + 14, bw, 34), L"Open", GL_OPEN, BTN_SECONDARY);
-        y += 62 + 10;
-    }
-
 #endif
     sf_section(u, L"PERFORMANCE", NULL);
     {
@@ -4154,6 +4156,7 @@ static float draw_props_section(Ui *u, float x, float y, float w)
 /* Image and video wallpapers, and the interactive pages made from them (depth.c): the button, and the model list
  * that opens under the chosen model, each model rated for this PC. */
 static int g_depthList;                 /* the model list is open */
+static int g_sharpHelp;                 /* model index + 1: a user model with no file yet, how to get it shows */
 
 static const wchar_t *const k_levelNames[] = { L"Can't run", L"Very hard", L"Slow", L"OK", L"Good", L"Very good" };
 static const uint32_t k_levelColours[] = { 0x7A0E12, 0xA4161A, 0xE8833A, 0xD4A72C, 0x8BC34A, 0x3FB950 };
@@ -4210,6 +4213,16 @@ static float draw_cooler_section(Ui *u, float x, float y, float w, const Wallpap
         else str_printf(noteBuf, SP_COUNTOF(noteBuf), L"%ls downloads %ls the first time.", depth_model(chosen)->name, size);
         note = noteBuf;
     }
+    /* a user model picked with no file yet: how to get it, in place of the note */
+    int help = g_sharpHelp && !busy && !depth_model_ready(g_sharpHelp - 1);
+    if (!help) g_sharpHelp = 0;
+    float helpTextW = w - 36 - 36, how = 0.0f, which = 0.0f, helpH = 0.0f;
+    if (help) {
+        note = NULL;
+        how = ui_text_height(SHARP_HOWTO, u->fWrap, helpTextW);
+        which = ui_text_height(SHARP_WHICH, u->fWrap, helpTextW);
+        helpH = 18 + 22 + 8 + how + 10 + which + 16 + 36 + 18;
+    }
     const float rowH = 58.0f;
     float noteH = busy || !note ? 0.0f : ui_text_height(note, u->fWrap, w - 36);
     float listTarget = g_depthList ? n * rowH + 8.0f : 0.0f;
@@ -4226,7 +4239,7 @@ static float draw_cooler_section(Ui *u, float x, float y, float w, const Wallpap
         else u->depthListT0 = 0;
     }
     float listH = u->depthListH;
-    float h = 112.0f + listH + (busy ? 46.0f : note ? noteH + 16.0f : 0.0f);
+    float h = 112.0f + listH + (busy ? 46.0f : help ? helpH + 18.0f : note ? noteH + 16.0f : 0.0f);
     y = section(u, x, y, L"MAKE WALLPAPER COOLER");
     ui_glass(rectf(x, y, w, h), 14, 0, 0);
     const wchar_t *label = busy ? L"Cancel" : cool ? (secs > 0 ? L"Use plain video" : L"Use plain image") : L"Make wallpaper cooler";
@@ -4313,6 +4326,23 @@ static float draw_cooler_section(Ui *u, float x, float y, float w, const Wallpap
             ui_pop_clip();
             ui_animate();
         }
+    } else if (help) {
+        D2D1_RECT_F p = rectf(x + 18, cy, w - 36, helpH);
+        float px = p.left + 18, py = p.top + 18;
+        ui_rrect(p, 10, t->panelHover);
+        ui_rrect_stroke(p, 10, 1.0f, t->border);
+        ui_icon(GL_DOWNLOAD, u->fIconS, rectf(px, py, 20, 22), t->accent);
+        ui_text(L"SHARP isn't included", u->fBodyB, rectf(px + 28, py, helpTextW - 28, 22), t->text);
+        py += 30;
+        ui_text(SHARP_HOWTO, u->fWrap, rectf(px, py, helpTextW, how + 4), t->text2);
+        py += how + 10;
+        ui_text(SHARP_WHICH, u->fWrap, rectf(px, py, helpTextW, which + 4), t->text3);
+        py += which + 16;
+        const wchar_t *open = L"Open download page", *pick = L"Choose model.onnx…", *later = L"Cancel";
+        float b0 = ui_button_width(open, GL_LINK), b1 = ui_button_width(pick, GL_FOLDER), b2 = ui_button_width(later, 0);
+        ui_button(HIT_ID(HK_SHARP_HELP, 0), rectf(px, py, b0, 36), open, GL_LINK, BTN_PRIMARY);
+        ui_button(HIT_ID(HK_SHARP_HELP, 1), rectf(px + b0 + 10, py, b1, 36), pick, GL_FOLDER, BTN_SECONDARY);
+        ui_button(HIT_ID(HK_SHARP_HELP, 2), rectf(p.right - 18 - b2, py, b2, 36), later, 0, BTN_GHOST);
     } else if (note) {
         u->depthFill = u->depthTarget = 0.0f;
         ui_text(note, u->fWrap, rectf(x + 18, cy + 2, w - 36, noteH + 4.0f), failed ? t->danger : t->text2);
@@ -5143,6 +5173,21 @@ void pages_activate(int id, int dbl)
         g_depthList = !g_depthList;
         ui_invalidate();
         break;
+    case HK_SHARP_HELP: {
+        int m = g_sharpHelp - 1;
+        if (data == 0) {
+            shell_open(SHARP_URL);
+        } else if (data == 1) {
+            if (m >= 0 && depth_choose_model(m, u->hwnd)) {
+                g_sharpHelp = 0;
+                pages_activate(HIT_ID(HK_DEPTH_MODEL, m), 0);   /* chosen: go on as a pick of it */
+            }
+        } else {
+            g_sharpHelp = 0;
+        }
+        ui_invalidate();
+        break;
+    }
     case HK_DEPTH_MODEL: {
         /* picking a model is the go-ahead: it downloads if need be and makes this wallpaper cooler with it */
         WallpaperEntry *e = customise_entry();
@@ -5156,7 +5201,8 @@ void pages_activate(int id, int dbl)
             ui_invalidate();
             break;
         }
-        if (depth_model(data)->user && !depth_model_ready(data) && !depth_choose_model(data, u->hwnd)) {
+        if (depth_model(data)->user && !depth_model_ready(data)) {   /* no file yet: how to get it first */
+            g_sharpHelp = data + 1;
             ui_invalidate();
             break;
         }
@@ -5346,8 +5392,9 @@ void pages_context(int id, int sx, int sy)
     /* what removing does: a link has no file, a download goes with its entry, anything else stays */
     int link = wallpaper_is_url(e.path), download = url_import_is_download(e.path);
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, MF_STRING | (e.missing ? MF_GRAYED : 0) | (wcscmp(g_app.cfg.screensaver, e.id) == 0 ? MF_CHECKED : 0), 4,
-                L"Use as screensaver");
+    if (!paths_packaged())
+        AppendMenuW(m, MF_STRING | (e.missing ? MF_GRAYED : 0) | (wcscmp(g_app.cfg.screensaver, e.id) == 0 ? MF_CHECKED : 0), 4,
+                    L"Use as screensaver");
 #ifdef _WIN32
     AppendMenuW(m, MF_STRING | (e.missing ? MF_GRAYED : 0), 2, link ? L"Open link in browser" : L"Show in File Explorer");
 #else

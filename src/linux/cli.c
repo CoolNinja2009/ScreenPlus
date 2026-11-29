@@ -55,7 +55,7 @@ static const char k_help[] =
     "  displays               Displays, and saved ones not connected\n"
     "  mode [independent|duplicate|span]\n"
     "  store [search <words> | more | get <n>]   The Store: list, search, download\n"
-    "  sharp [file.onnx]      Your own SHARP model for Make wallpaper cooler (not included)\n"
+    "  sharp [file.onnx|page] Your own SHARP model for Make wallpaper cooler (not included; page: where to get it)\n"
     "\n"
     "Playback\n"
     "  pause | resume | toggle\n"
@@ -183,7 +183,7 @@ static int cmd_start(void)
     }
     DesktopKind k = desktop_detect();
     if (k == DESK_UNKNOWN) {
-        fputs("This desktop isn't supported yet. Screen+ for Linux runs on KDE Plasma and Hyprland.\n", stderr);
+        fputs("This desktop isn't supported yet. Screen+ for Linux runs on KDE Plasma, Hyprland and X11 desktops such as XFCE.\n", stderr);
         return EXIT_FAILED;
     }
     pid_t pid = fork();

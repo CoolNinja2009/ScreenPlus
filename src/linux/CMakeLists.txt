@@ -48,7 +48,7 @@ else()
     set(SP_MAC_LIBS)
 endif()
 set(SHARED
-    compat.c winobj.c run.c desktop_hypr.c ${SP_RULES}
+    compat.c winobj.c run.c desktop_hypr.c desktop_x11.c ${SP_RULES}
     monitor.c ${ROOT}/common/util.c ${ROOT}/common/paths.c ${ROOT}/common/log.c ${ROOT}/common/json.c ${ROOT}/common/edid.c
     ${ROOT}/settings/config.c ${ROOT}/renderer/html/wallpaper_api.c)
 
@@ -142,7 +142,7 @@ if(SCREENPLUS_ENGINE AND APPLE)
     target_compile_options(screenplus-engine PRIVATE -Wall -Wno-unused -Wno-missing-braces -Wno-unknown-pragmas)
 elseif(SCREENPLUS_ENGINE)
     # gtk4-layer-shell has to come before libwayland-client on the link line
-    pkg_check_modules(ENGINE REQUIRED IMPORTED_TARGET gtk4-layer-shell-0 gtk4 webkitgtk-6.0 mpv epoxy)
+    pkg_check_modules(ENGINE REQUIRED IMPORTED_TARGET gtk4-layer-shell-0 gtk4 webkitgtk-6.0 mpv epoxy x11)
     add_executable(screenplus-engine engine_gtk.c ${SHARED})
     set_target_properties(screenplus-engine PROPERTIES INSTALL_RPATH "\$ORIGIN")
     target_link_libraries(screenplus-engine PRIVATE PkgConfig::ENGINE m pthread ${CMAKE_DL_LIBS})

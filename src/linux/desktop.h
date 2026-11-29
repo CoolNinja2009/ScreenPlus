@@ -1,6 +1,7 @@
 /* What the Linux service needs from the desktop it runs on. Each desktop puts the wallpaper in its own
  * way: Plasma through our wallpaper plugin (desktop_kde.c), Hyprland through screenplus-engine on a
- * layer-shell background surface (desktop_hypr.c, engine_gtk.c). GNOME is not supported yet. */
+ * layer-shell background surface (desktop_hypr.c, engine_gtk.c), X11 desktops (XFCE and the like) through
+ * screenplus-engine's desktop-type windows (desktop_x11.c, engine_gtk.c). GNOME is not supported yet. */
 #pragma once
 #include "../common/common.h"
 #include "../settings/config.h"
@@ -11,7 +12,8 @@
 #endif
 
 /* DESK_MAC: macOS, through screenplus-engine (src/mac/engine_mac.m) like Hyprland. */
-typedef enum DesktopKind { DESK_UNKNOWN = 0, DESK_KDE, DESK_HYPRLAND, DESK_MAC } DesktopKind;
+/* DESK_X11: any X11 session but Plasma and GNOME, through screenplus-engine like Hyprland. */
+typedef enum DesktopKind { DESK_UNKNOWN = 0, DESK_KDE, DESK_HYPRLAND, DESK_MAC, DESK_X11 } DesktopKind;
 
 DesktopKind desktop_detect(void);
 const char *desktop_name(DesktopKind k);
@@ -46,6 +48,9 @@ int  kde_monitors(MonitorInfo *out, int max);
 int  kde_install_plugin(void);
 int  kde_apply(const Config *c, const MonitorInfo *mons, int monCount, int paused);   /* 0: Plasma refused */
 void kde_restore(void);
+
+/* desktop_x11.c */
+int  x11_monitors(MonitorInfo *out, int max);
 
 /* desktop_hypr.c */
 char *hypr_query(const char *request);     /* the reply to a socket request ("j/monitors"); free(); NULL: none */

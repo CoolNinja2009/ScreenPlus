@@ -14,7 +14,7 @@ app must also reach the Linux app in the same change (shared code, or its `src/l
 Hyprland, the Plasma plugin's QML for KDE, `linux/cli.c` help). If it can't apply on Linux, say so in the report.
 
 ## Linux (`src/linux/`; merged into main for 2.0, both platforms release together)
-KDE Plasma 6 and Hyprland: no tray, GNOME or screensaver. `compat.h`/`compat.c` stand in for the Win32 the
+KDE Plasma 6, Hyprland and X11 desktops (XFCE, MATE...): no tray, GNOME or screensaver. `compat.h`/`compat.c` stand in for the Win32 the
 shared code uses, so `config.c`, `json.c`, `log.c`, `util.c`, `paths.c`, `library.c`, `cli_server.c` and `wallpaper_api.c` build
 unchanged (guards are `#ifdef _WIN32`; `SP_SEP_W` is the path separator; every compat file call turns `\` into `/`).
 Wide format strings use `%ls`; `%s` is a narrow string on Linux, a wide one on Windows.
@@ -26,6 +26,10 @@ Wide format strings use `%ls`; `%s` is a narrow string on Linux, a wide one on W
   the matching events in the page (`html_mouse`). Each switch makes a new view (`main.qml`). A changed plugin needs plasmashell restarted to load.
 - Hyprland: `screenplus-engine` = `engine_gtk.c`, a layer-shell window per display, libmpv (video, images) or WebKitGTK (pages).
   Reads config.ini itself; SIGUSR1 reloads. `desktop_hypr.c` reads Hyprland's socket. Load files only after mpv's render context exists.
+- X11 (`DESK_X11`: an X11 session that is not KDE or GNOME): the same engine, a `_NET_WM_WINDOW_TYPE_DESKTOP` window per display
+  instead of layer-shell (above xfdesktop, so icons are covered); `desktop_x11.c` reads displays from `xrandr`; fullscreen and
+  app rules from `_NET_ACTIVE_WINDOW`. JSC suspends threads with SIGUSR1 by default: the engine sets `JSC_SIGNAL_FOR_GC=30`,
+  and the service starts it with SIGUSR1 ignored (a reload before `on_activate` killed it).
 - Window: `screenplus-ui.so` (`screenplus show`), dlopened by the service so the service stays plain libc, running on its thread (`ui_pump`).
   `ui_core.c`, `ui_pages.c`, `textedit.c` are shared with Windows: `d2d_cairo.c` is the Direct2D/DirectWrite subset they use on Cairo and Pango,
   `win_ui.h` the window messages and USER32 calls, `ui_sdl.c` feeds SDL3 events to `ui_proc`, draws menus and dialogs. Thumbnails: `ui_thumbs.c`, system ffmpeg (stills first, then animations, as `src/ui/thumbs.c`; pages with no preview of their own are recorded, see `preview.c`).
@@ -83,7 +87,7 @@ apart from `#ifdef __APPLE__`, so Linux changes reach the Mac too. No Mac on the
 - GitLab: `.gitlab-ci.yml` picks one VERSION (`scripts/gitlab-version.sh`: tag, else next patch after the newest vX.Y.Z tag, or
   CMakeLists.txt's when higher; SKIP for a tag already released), builds Windows with `scripts/gitlab-release.ps1` (runner on
   the user's PC, `C:\GitLab-Runner`, unsigned, FFmpeg kept in the package registry) and Linux on GitLab's machines, and
-  `scripts/gitlab-publish.sh` makes one release with every file and SHA256SUMS.txt. The app and updater still point at GitHub.
+  `scripts/gitlab-publish.sh` makes one release with every file and SHA256SUMS.txt; its download links point at the same version's GitHub release when that has every file (GitHub counts downloads, GitLab can't), else at the package registry. The app and updater still point at GitHub.
 - There is no unit-test suite. `tests/desktop_probe.c` and `tests/sysinfo_test.c` are validation helpers.
 - CI (`.github/workflows/release.yml`) releases every push to main as the next patch version, or as
   `SCREENPLUS_VERSION` in CMakeLists.txt when that is higher; a `vX.Y.Z` tag releases that exact version.
@@ -113,7 +117,9 @@ apart from `#ifdef __APPLE__`, so Linux changes reach the Mac too. No Mac on the
   the Store signs; the windows job runs it) and the GitLab `store` job submits it with the msstore CLI once the
   `MSSTORE_*` variables exist; the Store then updates installed copies. A packaged copy (`paths_packaged`) keeps data in
   the package's `LocalCache\Local\ScreenPlus`, starts at sign-in through the `ScreenPlus.exe` alias, skips the Run-key
-  fallback, has no screensaver, sample downloads or self-update, and treats the VC++ runtime as present (VCLibs dependency).
+  fallback, has no screensaver, sample downloads or self-update (their settings are hidden: `setting_listed` in
+  cli_server.c, which the Bare window follows, and `paths_packaged()` checks in ui_pages.c), and treats the VC++
+  runtime as present (VCLibs dependency).
 - The local makensis is a trimmed copy (CMakeCache `MAKENSIS`). MUI_PAGE_COMPONENTS fails with it, so use
   nsDialogs custom pages.
 
@@ -356,7 +362,10 @@ Renderer details:
   before its 5 s fade-out, 3 s crossfaded into its start, Opus) loops a Web Audio buffer; Volume 0 stops it, and like
   any page it is muted unless Sound is on.
 - SHARP (`k_models` key `sharp`, `user` + `splat`): one picture to ~1.2M 3D Gaussians. Its licence is non-commercial, so
-  nothing of it ships or downloads: never add weights, an export or a download link. The user picks their own ONNX
+  nothing of it ships or downloads: never add weights or an export, and never download it for them. The one link the user
+  chose is `SHARP_URL` (app.h, their own Hugging Face conversion): picking SHARP with no file opens a panel in the Customise card
+  (`g_sharpHelp`, `HK_SHARP_HELP`: `SHARP_HOWTO`/`SHARP_WHICH`, fp16 since ORT 1.24 can't run fp8; Open download page,
+  Choose model.onnx…, Cancel; drawn in Screen+'s style, not a system dialog the user disliked), and the CLI's messages name it. The user picks their own ONNX
   export (Customise's model list or `screenplus sharp <file.onnx>`); the path waits in `depth\models\sharp\path.txt`, or
   any `.onnx` is put in that folder. `keep_user_model` (next job, or link-only at start) then hard-links or copies it
   and the weights its graph names (`weight_files` reads them from the .onnx) into that folder and drops `path.txt`, so it stays if the original goes. Over 2 GB an
