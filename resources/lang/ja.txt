@@ -13,7 +13,7 @@
 %d × %d on a %d × %d display	%d × %d（%d × %d のディスプレイ）
 %ls downloads %ls the first time.	%ls は初回に %ls をダウンロードします。
 %ls needs more memory than this PC has.	%ls にはこの PC のメモリでは足りません。
-%ls needs your own .onnx file.	%ls には独自の .onnx ファイルが必要です。
+%ls downloads %ls once you accept its licence.	%ls はライセンスに同意すると %ls をダウンロードします。
 '%ls' can't be exported: its file is missing.	'%ls' はファイルがないためエクスポートできません。
 '%ls' can't be shown because the file is missing.	'%ls' はファイルがないため表示できません。
 (empty)	(空)
@@ -446,8 +446,8 @@ Live wallpapers behind your desktop icons.	デスクトップ アイコンの後
 Website	Web サイト
 Report a problem	問題を報告
 Free and open source (MIT)	無料のオープンソース (MIT)
-SHARP isn't included	SHARP は含まれていません
-Its licence doesn't let Screen+ include it. On the download page, open the fp16 folder and download model.onnx and model.onnx.data into one folder (1.3 GB). Then choose model.onnx.	ライセンス上、Screen+ には同梱できません。ダウンロードページで fp16 フォルダーを開き、model.onnx と model.onnx.data を同じフォルダーにダウンロードしてください (1.3 GB)。その後 model.onnx を選びます。
-Pick fp16: it looks the same as fp32 at half the size. Low on memory: int4. Not int8 or fp8: they look wrong or don't run.	fp16 を選んでください。fp32 と見た目は同じでサイズは半分です。メモリが少ない場合は int4。int8 と fp8 は不可：表示が崩れるか動きません。
-Open download page	ダウンロードページを開く
-Choose model.onnx…	model.onnx を選ぶ…
+SHARP licence	SHARP のライセンス
+SHARP is Apple's research model. Its licence allows non-commercial research use only. Downloading it (1.3 GB) means you accept that licence.	SHARP は Apple の研究用モデルです。ライセンスは非営利の研究目的での使用のみを認めています。ダウンロード (1.3 GB) すると、このライセンスに同意したことになります。
+Accept and download	同意してダウンロード
+Read licence	ライセンスを読む
+Use my own .onnx…	自分の .onnx を使う…

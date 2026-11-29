@@ -210,6 +210,7 @@ release:
     - if [ "$SKIP" = 1 ]; then exit 0; fi
     - apk add --no-cache curl coreutils
     - sh scripts/gitlab-publish.sh
+    - sh scripts/mirror-deps.sh || echo "mirror-deps failed (the release is out regardless)"
 
 # Microsoft Store: each release goes to Partner Center, and once certified (usually within a day) the Store updates
 # every installed copy itself. Runs once MSSTORE_PRODUCT_ID is set, with MSSTORE_TENANT_ID, MSSTORE_SELLER_ID,

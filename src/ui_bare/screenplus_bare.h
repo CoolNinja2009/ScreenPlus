@@ -60,6 +60,7 @@ typedef struct SpView {
     char prop_text[256];
     bool graphs[3];         /* a section's recording graphs are open (look, props, volume) */
     int presets_for;        /* 1 + section * 64 + track: its preset strip is open */
+    bool sharp_help;        /* SHARP picked with no file: its licence panel shows */
     int preset_times;       /* how many times a preset repeats over the loop */
     BareId wheel_open;      /* the colour control whose wheel is open */
     BareId wheel_drag;      /* the wheel being dragged */

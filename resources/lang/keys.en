@@ -11,7 +11,7 @@
 %d × %d on a %d × %d display
 %ls downloads %ls the first time.
 %ls needs more memory than this PC has.
-%ls needs your own .onnx file.
+%ls downloads %ls once you accept its licence.
 '%ls' can't be exported: its file is missing.
 '%ls' can't be shown because the file is missing.
 (empty)
@@ -444,8 +444,8 @@ Live wallpapers behind your desktop icons.
 Website
 Report a problem
 Free and open source (MIT)
-SHARP isn't included
-Its licence doesn't let Screen+ include it. On the download page, open the fp16 folder and download model.onnx and model.onnx.data into one folder (1.3 GB). Then choose model.onnx.
-Pick fp16: it looks the same as fp32 at half the size. Low on memory: int4. Not int8 or fp8: they look wrong or don't run.
-Open download page
-Choose model.onnx…
+SHARP licence
+SHARP is Apple's research model. Its licence allows non-commercial research use only. Downloading it (1.3 GB) means you accept that licence.
+Accept and download
+Read licence
+Use my own .onnx…

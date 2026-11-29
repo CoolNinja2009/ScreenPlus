@@ -12,7 +12,8 @@
  *      converted in place into a plain web wallpaper (WP_HTML + WPFLAG_DEPTH, `thumb` = the original file,
  *      which also lets it go back), so everything else is the existing machinery: the engine's WebView2
  *      renderer, mouse forwarding, Customise properties (depth strength, auto move), grading.
- * SHARP is the exception to step 1: its licence rules out shipping or downloading it, so the user picks an ONNX
+ * SHARP is the exception to step 1: nothing of it ships, and its fp16 export (SHARP_HF) downloads only after the user
+ * accepts Apple's licence (licence.txt in its folder). Or the user picks an ONNX
  * export they got themselves (depth_choose_model; the path waits in models\sharp\path.txt, and any .onnx put in that
  * folder works too). keep_user_model then brings it and the weights its graph names into that folder, so it stays when
  * the original moves or goes: hard links, which cost no space, else a copy. Over 2 GB an export is a graph plus a weights file (x.onnx + x.onnx.data):
@@ -52,9 +53,10 @@
 #define ORT_DLL_SHA  "0db33e160224e480c17932799d1dfaea59853b8e722b57bf61932c87e03586f0"
 #elif !defined(_WIN32)
 #define ORT_FILE     L"libonnxruntime.so.1.24.4"
-#define ORT_URL      L"https://github.com/microsoft/onnxruntime/releases/download/v1.24.4/onnxruntime-linux-x64-1.24.4.tgz"
-#define ORT_PKG_SIZE ((int64_t)8155822)
-#define ORT_PKG_SHA  "3a211fbea252c1e66290658f1b735b772056149f28321e71c308942cdb54b747"
+/* The same CPU package as macOS: its linux-x64 .so is byte for byte GitHub's release build (that repo went 404) */
+#define ORT_URL      L"https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.24.4/microsoft.ml.onnxruntime.1.24.4.nupkg"
+#define ORT_PKG_SIZE ((int64_t)125194303)
+#define ORT_PKG_SHA  "4b978d5065b85e7004b6c6f60ca494bd978fbe6836cbf0a0b52d82b61ab99638"
 #define ORT_DLL_SIZE ((int64_t)22159232)
 #define ORT_DLL_SHA  "d132535d051344ff5c64c9c200004150559049a81ed330eb4422c1962fb6b7e4"
 #else
@@ -102,7 +104,9 @@ static const DepthModel k_models[] = {
       1093118, 1381741568, "2c02d70b301b4b51c357e7f04c371e27b5d4a5520a0ef11b8c657627e86b4a7e",
       "3aee647d45b208cbff14f4a738737a4bd9f9e5fbce2c48e7a6db311ea807060c", 1, 504, 12.5f, 4.5f },
     { L"sharp", L"SHARP", L"For low-detail pictures (birds, branches), not landscapes.",
-      NULL, NULL, 0, 0, NULL, NULL, 0, 1536, 60.0f, 8.0f, 1, 1 },
+      SHARP_HF L"resolve/main/fp16/model.onnx", SHARP_HF L"resolve/main/fp16/model.onnx.data", 3986358, 1307855232,
+      "e216795d4f2d7d58f5bf5d62a2b9a6c42e5e48b3c8269e19b33f9ffef5f5b92e",
+      "107feeade4813169b0790b4195c4953523f9f7273120cd47755f6f1851a52ee2", 0, 1536, 60.0f, 8.0f, 1, 1 },
 };
 
 /* Properties of the generated page (Lively format, so Customise shows them like any package's). */
@@ -236,18 +240,24 @@ static int dl_progress(void *c, int64_t done, int64_t total)
 /* Pinned download: nothing is kept (or later loaded) that isn't the published file. */
 static BOOL download(DepthJob *j, const wchar_t *what, const wchar_t *url, int64_t size, const char *sha, const wchar_t *dest)
 {
-    wchar_t part[SP_MAX_PATH], why[SP_ERR_LEN];
+    wchar_t part[SP_MAX_PATH], why[SP_ERR_LEN] = L"", src[SP_MAX_PATH];
     char hex[65] = "";
     Dl d = { j, what };
+    BOOL ok = FALSE;
     str_printf(part, SP_COUNTOF(part), L"%ls.download", dest);
-    HttpGet *g = http_open(url, 0, why, SP_COUNTOF(why));
-    BOOL ok = g && http_status(g) == 200;
-    if (g && !ok) str_printf(why, SP_COUNTOF(why), L"the server answered HTTP %d", http_status(g));
-    if (ok) ok = http_save(g, part, size, dl_progress, &d, hex, why, SP_COUNTOF(why));
-    http_close(g);
-    if (ok && strcmp(hex, sha) != 0) {
-        str_copy(why, SP_COUNTOF(why), L"the file did not match its published SHA-256 checksum");
-        ok = FALSE;
+    for (int n = 0; !ok && !cancelled(j) && pinned_url(url, sha, n, src, SP_COUNTOF(src)); n++) {   /* official, then mirrors */
+        wchar_t w[SP_ERR_LEN];
+        HttpGet *g = http_open(src, 0, w, SP_COUNTOF(w));
+        ok = g && http_status(g) == 200;
+        if (g && !ok) str_printf(w, SP_COUNTOF(w), L"the server answered HTTP %d", http_status(g));
+        if (ok) ok = http_save(g, part, size, dl_progress, &d, hex, w, SP_COUNTOF(w));
+        http_close(g);
+        if (ok && strcmp(hex, sha) != 0) {
+            str_copy(w, SP_COUNTOF(w), L"the file did not match its published SHA-256 checksum");
+            ok = FALSE;
+        }
+        if (!ok) LOGW(L"depth: %ls: %ls", src, w);
+        if (!n) str_copy(why, SP_COUNTOF(why), w);
     }
     if (ok && !MoveFileExW(part, dest, MOVEFILE_REPLACE_EXISTING)) {
         str_printf(why, SP_COUNTOF(why), L"it could not be saved (error %lu)", GetLastError());
@@ -320,12 +330,39 @@ void depth_model_file(int i, wchar_t *out, size_t cap)
     path_join(out, cap, d, L"model.onnx");
 }
 
-/* ONNX Runtime finds the weights next to the graph under the name the export gave them. */
+/* ONNX Runtime finds the weights next to the graph under the name the export gave them (the URL's last part). */
 static void model_data_file(int i, wchar_t *out, size_t cap)
 {
     wchar_t d[SP_MAX_PATH];
+    const wchar_t *u = depth_model(i)->dataUrl, *leaf = u ? wcsrchr(u, L'/') : NULL;
     depth_model_dir(i, d, SP_COUNTOF(d));
-    path_join(out, cap, d, L"model.onnx_data");
+    path_join(out, cap, d, leaf ? leaf + 1 : L"model.onnx_data");
+}
+
+static void licence_file(int i, wchar_t *out, size_t cap)
+{
+    wchar_t d[SP_MAX_PATH];
+    depth_model_dir(i, d, SP_COUNTOF(d));
+    path_join(out, cap, d, L"licence.txt");
+}
+
+BOOL depth_model_accepted(int i)
+{
+    wchar_t f[SP_MAX_PATH];
+    if (!depth_model(i)->user || !depth_model(i)->url) return FALSE;
+    licence_file(i, f, SP_COUNTOF(f));
+    return file_exists(f);
+}
+
+void depth_model_accept(int i)
+{
+    wchar_t d[SP_MAX_PATH], f[SP_MAX_PATH];
+    if (!depth_model(i)->user || !depth_model(i)->url) return;
+    depth_model_dir(i, d, SP_COUNTOF(d));
+    dir_create_recursive(d);
+    licence_file(i, f, SP_COUNTOF(f));
+    static const char text[] = "Accepted: Apple Machine Learning Research Model License Agreement\n";
+    write_file(f, text, sizeof text - 1);
 }
 
 BOOL depth_model_ready(int i)
@@ -462,7 +499,8 @@ static BOOL keep_files(int i, const wchar_t *srcDir, const wchar_t *dir, const w
     HANDLE h = FindFirstFileW(pat, &fd);
     if (h != INVALID_HANDLE_VALUE) {
         do {
-            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || str_ieq(fd.cFileName, L"path.txt") || str_ieq(fd.cFileName, L"backend.json")) continue;
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || str_ieq(fd.cFileName, L"path.txt") || str_ieq(fd.cFileName, L"backend.json") ||
+                str_ieq(fd.cFileName, L"licence.txt")) continue;
             path_join(to, SP_COUNTOF(to), dir, fd.cFileName);
             DeleteFileW(to);
         } while (FindNextFileW(h, &fd));
@@ -539,8 +577,13 @@ static BOOL ensure_runtime(DepthJob *j)
         str_printf(cmd, SP_COUNTOF(cmd), L"/usr/bin/unzip -o -j \"%ls\" runtimes/osx-arm64/native/libonnxruntime.dylib -d \"%ls\"", pkg, ortDir);
         (void)tar;
 #else
-        str_printf(cmd, SP_COUNTOF(cmd), L"\"%ls\" -xzf \"%ls\" -C \"%ls\" --strip-components 2 onnxruntime-linux-x64-1.24.4/lib/libonnxruntime.so.1.24.4",
-                   tar, pkg, ortDir);
+        /* a zip: unzip, else bsdtar, else Python, whichever the distro has */
+        str_printf(cmd, SP_COUNTOF(cmd),
+                   L"/bin/sh -c \"cd '%ls' && m=runtimes/linux-x64/native/libonnxruntime.so && "
+                   L"{ unzip -o -j -q '%ls' $m || bsdtar -xf '%ls' --strip-components 3 $m || "
+                   L"python3 -c 'import sys,zipfile; open(sys.argv[3],sys.argv[4]).write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))' "
+                   L"'%ls' $m libonnxruntime.so wb; } && mv -f libonnxruntime.so " ORT_FILE L"\"", ortDir, pkg, pkg, pkg);
+        (void)tar;
 #endif
         BOOL ok = run_hidden(j, cmd, 120000, &code) && code == 0 && file_is(dll, ORT_DLL_SIZE, ORT_DLL_SHA);
         DeleteFileW(pkg);
@@ -565,8 +608,8 @@ static BOOL ensure_assets(DepthJob *j)
         }
         return TRUE;
     }
-    if (m->user) {
-        fail(j, L"Choose your SHARP .onnx file in the model list first.");
+    if (m->user && !depth_model_accepted(j->model)) {
+        fail(j, L"Accept SHARP's licence in the model list first, or choose your own .onnx.");
         return FALSE;
     }
     depth_model_dir(j->model, dir, SP_COUNTOF(dir));
@@ -574,11 +617,13 @@ static BOOL ensure_assets(DepthJob *j)
         fail(j, L"Could not create the depth folder in the data folder.");
         return FALSE;
     }
+    /* weights first: a user model counts as there once its .onnx is, so the graph comes last */
     str_printf(what, SP_COUNTOF(what), L"Downloading %ls", m->name);
-    depth_model_file(j->model, file, SP_COUNTOF(file));                 /* data, hashed when it is downloaded */
-    if (!file_is(file, m->size, NULL) && !download(j, what, m->url, m->size, m->sha, file)) return FALSE;
-    model_data_file(j->model, file, SP_COUNTOF(file));
+    model_data_file(j->model, file, SP_COUNTOF(file));                  /* data, hashed when it is downloaded */
     if (m->dataUrl && !file_is(file, m->dataSize, NULL) && !download(j, what, m->dataUrl, m->dataSize, m->dataSha, file)) return FALSE;
+    if (m->user) path_join(file, SP_COUNTOF(file), dir, L"model.onnx");
+    else depth_model_file(j->model, file, SP_COUNTOF(file));
+    if (!file_is(file, m->size, NULL) && !download(j, what, m->url, m->size, m->sha, file)) return FALSE;
     LOGI(L"depth: installed %ls", m->name);
     return TRUE;
 }
@@ -662,6 +707,8 @@ void depth_model_delete(int i)
     DeleteFileW(bj);
     wchar_t pt[SP_MAX_PATH];
     path_join(pt, SP_COUNTOF(pt), dir, L"path.txt");
+    DeleteFileW(pt);
+    licence_file(i, pt, SP_COUNTOF(pt));
     DeleteFileW(pt);
     RemoveDirectoryW(dir);
     g_gen++;

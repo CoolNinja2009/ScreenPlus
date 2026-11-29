@@ -38,7 +38,7 @@ enum HitKind {
     HK_UPDATE_CHECK, HK_SAMPLES_CHECK, HK_RESET_SETTINGS, HK_ACCENT_COLOR,
     HK_UPSCALE,                       /* Customise upscaling; data: UPSCALE_* */
     HK_DEPTH_PICK, HK_DEPTH_MODEL,    /* depth model list: open/close; pick (data: depth_model index) */
-    HK_SHARP_HELP,                    /* how to get SHARP: 0 download page, 1 choose the file, 2 close */
+    HK_SHARP_HELP,                    /* SHARP's licence: 0 read it, 1 choose own file, 2 close, 3 accept and download */
     HK_RULE_ADD, HK_RULE_DEL,         /* app rules; data: list (0 pause, 1 mute), DEL adds index << 8 */
     HK_REC, HK_REC_EDIT, HK_REC_DEL,  /* Customise recordings; data: section (REC_LOOK, REC_PROPS) */
     HK_REC_PAUSE,                     /* pause / play a recording; data: section */

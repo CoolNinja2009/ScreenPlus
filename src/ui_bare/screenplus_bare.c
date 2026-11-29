@@ -1908,10 +1908,8 @@ static void customise_upscale(SpView *v, const SpModel *m) {
 }
 
 /* Make wallpaper cooler: interactive depth, and the models to make it with. */
-/* SHARP_HOWTO / SHARP_WHICH in app.h, narrow: SHARP picked with no file shows them ("sharp page" opens SHARP_URL). */
-#define SHARP_HOWTO_A "Its licence doesn't let Screen+ include it. On the download page, open the fp16 folder and download model.onnx and model.onnx.data into one folder (1.3 GB). Then choose model.onnx."
-#define SHARP_WHICH_A "Pick fp16: it looks the same as fp32 at half the size. Low on memory: int4. Not int8 or fp8: they look wrong or don't run."
-static bool sharp_help;
+/* SHARP_TERMS in app.h, narrow: SHARP picked with no file shows it ("sharp licence" opens it, "sharp agree" accepts). */
+#define SHARP_TERMS_A "SHARP is Apple's research model. Its licence allows non-commercial research use only. Downloading it (1.3 GB) means you accept that licence."
 
 static void customise_cool(SpView *v, const SpModel *m) {
     const JVal *c = m->cool;
@@ -1975,40 +1973,44 @@ static void customise_cool(SpView *v, const SpModel *m) {
                     char st[64];
                     double mb = json_num(json_get(md, "size"), 0) / 1048576.0;
                     if (off) snprintf(st, sizeof st, "Pictures only");
-                    else if (json_bool(json_get(md, "user"), 0)) snprintf(st, sizeof st, ready ? "Your file" : "Needs your .onnx");
+                    else if (json_bool(json_get(md, "user"), 0) && !ready) snprintf(st, sizeof st, "%s \xC2\xB7 %.0f MB \xC2\xB7 Licence", json_str(json_get(md, "rating"), ""), mb);
                     else if (ready) snprintf(st, sizeof st, "%s \xC2\xB7 Downloaded", json_str(json_get(md, "rating"), ""));
                     else snprintf(st, sizeof st, "%s \xC2\xB7 %.0f MB", json_str(json_get(md, "rating"), ""), mb);
                     sp_label(st, 13.5f, sp.dim, BARE_REGULAR);
                 }
             }
             bool user = json_bool(json_get(md, "user"), 0);
-            if (user && ready) sharp_help = false;
+            if (user && ready) v->sharp_help = false;
             if (s.clicked && !off && !busy) {
-                if (user && !ready) sharp_help = true;         /* no file yet: how to get it first */
+                if (user && !ready && !json_bool(json_get(md, "accepted"), 0)) v->sharp_help = true;   /* its licence first */
                 else CRUN("cool", "on", json_str(json_get(md, "key"), ""));
             }
         }
-        if (sharp_help && !busy) {
+        if (v->sharp_help && !busy) {
             divider();
             bare_column(.width = BARE_GROW, .pad = { 18, 22, 20, 68 }, .gap = 10) {
                 bare_row(.gap = 10, .align = BARE_CENTER) {
                     sp_icon(SPI_DOWNLOAD, 16, sp.accent);
-                    sp_label("SHARP isn't included", 17, sp.ink, BARE_MEDIUM);
+                    sp_label("SHARP licence", 17, sp.ink, BARE_MEDIUM);
                 }
-                bare_text(SHARP_HOWTO_A, .size = 15, .color = sp.ink);
-                bare_text(SHARP_WHICH_A, .size = 14, .color = sp.dim);
+                bare_text(SHARP_TERMS_A, .size = 15, .color = sp.ink);
                 bare_row(.width = BARE_GROW, .gap = 10, .align = BARE_CENTER, .pad = { 6, 0, 0, 0 }) {
-                    if (sp_button(ID("cus.sharp.page"), SPI_LINK, "Open download page", SP_BTN_PRIMARY).clicked) RUN(m, "sharp", "page");
-                    if (sp_button(ID("cus.sharp.pick"), SPI_FOLDER, "Choose model.onnx…", SP_BTN_GLASS).clicked)
+                    if (sp_button(ID("cus.sharp.agree"), SPI_DOWNLOAD, "Accept and download", SP_BTN_PRIMARY).clicked) {
+                        v->sharp_help = false;
+                        RUN(m, "sharp", "agree");
+                        CRUN("cool", "on", "sharp");
+                    }
+                    if (sp_button(ID("cus.sharp.page"), SPI_LINK, "Read licence", SP_BTN_GLASS).clicked) RUN(m, "sharp", "licence");
+                    if (sp_button(ID("cus.sharp.pick"), SPI_FOLDER, "Use my own .onnx…", SP_BTN_GLASS).clicked)
                         bare_file_dialog(ID("dlg.sharp"), BARE_FILE_OPEN, "ONNX model:onnx", NULL);
                     bare_box(.width = BARE_GROW);
-                    if (sp_button(ID("cus.sharp.no"), NULL, "Cancel", SP_BTN_PLAIN).clicked) sharp_help = false;
+                    if (sp_button(ID("cus.sharp.no"), NULL, "Cancel", SP_BTN_PLAIN).clicked) v->sharp_help = false;
                 }
             }
         }
         const char *f = bare_file_chosen(ID("dlg.sharp"));
         if (f && *f) {
-            sharp_help = false;
+            v->sharp_help = false;
             RUN(m, "sharp", f);
             CRUN("cool", "on", "sharp");
         }
@@ -2414,7 +2416,7 @@ static void settings(SpView *v, const SpModel *m) {
         }
         if (setting_listed(m, "auto_update") && want(search, "Auto update", "General")) CARD(ID("set.update")) {
             ROW(ID("set.update.row"), SPI_SYNC, "Auto update", NULL) {
-                if (sp_button(ID("set.update.check"), SPI_REFRESH, "Check now", SP_BTN_GLASS).clicked) RUN(m, "update", "check");
+                if (sp_button(ID("set.update.check"), SPI_REFRESH, "Check now", SP_BTN_GLASS).clicked) RUN(m, "update");
                 bool on = setting_on(m, "auto_update");
                 if (sp_toggle(ID("set.update.tog"), on)) RUN(m, "settings", "set", "auto_update", on ? "off" : "on");
             }

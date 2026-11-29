@@ -18,6 +18,12 @@
 #include <string.h>
 #include <wctype.h>
 #include <ctype.h>
+#ifndef _WIN32
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 #ifdef _WIN32
 #define SETUP_NAME   L"ScreenPlus-Setup-%ls.exe"
@@ -338,6 +344,25 @@ static DWORD WINAPI worker(LPVOID p)
 
 static int can_install(void) { return g_state.supported; }
 
+/* The Bare window is its own process: it holds this mutex (Windows) or lock (live.c, already_open) while open. */
+static BOOL bare_open(void)
+{
+#ifdef _WIN32
+    HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\ScreenPlus.BareUi");
+    if (m) CloseHandle(m);
+    return m != NULL;
+#else
+    const char *dir = getenv("XDG_RUNTIME_DIR");
+    char path[512];
+    snprintf(path, sizeof path, "%s/screenplus-bare-ui.lock", dir && *dir ? dir : "/tmp");
+    int fd = open(path, O_RDWR | O_CLOEXEC);
+    if (fd < 0) return FALSE;
+    BOOL held = flock(fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK;
+    close(fd);                                     /* drops the lock if it was ours */
+    return held;
+#endif
+}
+
 /* Setup closes this process (--exit), replaces the files and starts the new version (/UPDATE). */
 static void run_setup(void)
 {
@@ -370,7 +395,7 @@ static void run_setup(void)
 static void try_install(void)
 {
     wchar_t text[SP_COUNTOF(g_state.text)];
-    if (ui_is_open()) {
+    if (ui_is_open() || bare_open()) {
         str_printf(text, SP_COUNTOF(text), L"Screen+ %ls installs when this window closes", g_readyVersion);
         set_status(0, -1, text);
         return;
@@ -497,8 +522,9 @@ void update_on_event(WPARAM wp, LPARAM lp)
     ui_on_status();
 }
 
-void update_on_ui_closed(void)
+void update_on_ui_closed(BOOL bare)
 {
+    if (bare ? ui_is_open() : bare_open()) return;   /* the other window is still open */
     if (g_ready[0] && !g_app.exiting && (g_readyUser || g_app.cfg.s.autoUpdate)) run_setup();
 }
 

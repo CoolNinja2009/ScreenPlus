@@ -13,7 +13,7 @@
 %d × %d on a %d × %d display	%d × %d en una pantalla de %d × %d
 %ls downloads %ls the first time.	%ls descarga %ls la primera vez.
 %ls needs more memory than this PC has.	%ls necesita más memoria de la que tiene este PC.
-%ls needs your own .onnx file.	%ls necesita tu propio archivo .onnx.
+%ls downloads %ls once you accept its licence.	%ls descarga %ls cuando aceptes su licencia.
 '%ls' can't be exported: its file is missing.	'%ls' no se puede exportar: falta su archivo.
 '%ls' can't be shown because the file is missing.	'%ls' no se puede mostrar porque falta el archivo.
 (empty)	(vacío)
@@ -446,8 +446,8 @@ Live wallpapers behind your desktop icons.	Fondos animados detrás de los iconos
 Website	Sitio web
 Report a problem	Informar de un problema
 Free and open source (MIT)	Libre y de código abierto (MIT)
-SHARP isn't included	SHARP no está incluido
-Its licence doesn't let Screen+ include it. On the download page, open the fp16 folder and download model.onnx and model.onnx.data into one folder (1.3 GB). Then choose model.onnx.	Su licencia no permite que Screen+ lo incluya. En la página de descarga, abre la carpeta fp16 y descarga model.onnx y model.onnx.data en una misma carpeta (1,3 GB). Después elige model.onnx.
-Pick fp16: it looks the same as fp32 at half the size. Low on memory: int4. Not int8 or fp8: they look wrong or don't run.	Elige fp16: se ve igual que fp32 con la mitad de tamaño. Poca memoria: int4. Ni int8 ni fp8: se ven mal o no funcionan.
-Open download page	Abrir página de descarga
-Choose model.onnx…	Elegir model.onnx…
+SHARP licence	Licencia de SHARP
+SHARP is Apple's research model. Its licence allows non-commercial research use only. Downloading it (1.3 GB) means you accept that licence.	SHARP es el modelo de investigación de Apple. Su licencia solo permite investigación no comercial. Al descargarlo (1,3 GB) aceptas esa licencia.
+Accept and download	Aceptar y descargar
+Read licence	Leer licencia
+Use my own .onnx…	Usar mi propio .onnx…

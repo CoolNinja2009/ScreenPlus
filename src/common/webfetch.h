@@ -3,6 +3,23 @@
  * so nothing here logs: failures come back as text. */
 #pragma once
 #include "common.h"
+#include "util.h"
+
+/* Every pinned download (n = 0 is its own url) has fallbacks: the host's mirror (hf-mirror.com, NuGet's CDN) and
+ * our copy in the GitLab package registry (scripts/mirror-deps.sh fills it). Each copy must match the same SHA-256,
+ * so a mirror can only be down, never wrong. FALSE: no more. */
+#define SP_DEPS_MIRROR L"https://gitlab.com/api/v4/projects/88596566/packages/generic/deps/1/"
+static inline BOOL pinned_url(const wchar_t *url, const char *sha, int n, wchar_t *out, size_t cap)
+{
+    static const wchar_t hf[] = L"https://huggingface.co/", ng[] = L"https://api.nuget.org/v3-flatcontainer/";
+    const wchar_t *leaf = wcsrchr(url, L'/');
+    int isHf = !wcsncmp(url, hf, SP_COUNTOF(hf) - 1), isNg = !wcsncmp(url, ng, SP_COUNTOF(ng) - 1);
+    if (n == 0) { str_copy(out, cap, url); return TRUE; }
+    if (n == 1 && isHf) { str_printf(out, cap, L"https://hf-mirror.com/%ls", url + SP_COUNTOF(hf) - 1); return TRUE; }
+    if (n == 1 && isNg) { str_printf(out, cap, L"https://globalcdn.nuget.org/packages%ls", leaf); return TRUE; }
+    if (n == 1 + (isHf || isNg) && sha && leaf) { str_printf(out, cap, SP_DEPS_MIRROR L"%.16hs-%ls", sha, leaf + 1); return TRUE; }
+    return FALSE;
+}
 
 typedef struct HttpGet HttpGet;
 

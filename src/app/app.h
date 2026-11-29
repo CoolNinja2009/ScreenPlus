@@ -242,7 +242,7 @@ typedef struct DepthModel {
     int            shortSide;      /* the model's working resolution: the picture's shorter side */
     float          cost;           /* compute per frame against Depth Anything 2 Small */
     float          gb;             /* memory one run needs */
-    int            user;           /* not downloaded: the user supplies the .onnx (depth_choose_model) */
+    int            user;           /* licensed: downloaded only once its licence is accepted, or the user supplies the .onnx */
     int            splat;          /* SHARP: gives 3D Gaussians for splat.html, pictures only */
 } DepthModel;
 #define DEPTH_VIDEO_FPS    15      /* depth frames per second of video at most */
@@ -254,10 +254,13 @@ BOOL              depth_model_ready(int i);            /* its files are download
 void              depth_model_file(int i, wchar_t *out, size_t cap);   /* model.onnx */
 void              depth_model_dir(int i, wchar_t *out, size_t cap);    /* its folder: backend record, weights */
 BOOL              depth_choose_model(int i, HWND owner);               /* a user model: asks for its .onnx; FALSE: cancelled */
-/* Where the user gets SHARP themselves (nothing of it ships), and what to pick there: ORT 1.24 can't run fp8, int8 looks wrong. */
-#define SHARP_URL      L"https://huggingface.co/Cool2009/SHARP-onnx/tree/main"
-#define SHARP_HOWTO    L"Its licence doesn't let Screen+ include it. On the download page, open the fp16 folder and download model.onnx and model.onnx.data into one folder (1.3 GB). Then choose model.onnx."
-#define SHARP_WHICH    L"Pick fp16: it looks the same as fp32 at half the size. Low on memory: int4. Not int8 or fp8: they look wrong or don't run."
+/* SHARP ships with nothing: its fp16 export downloads from SHARP_HF once the user accepts Apple's licence (or they pick their own). */
+#define SHARP_HF       L"https://huggingface.co/Cool2009/SHARP-onnx/"
+#define SHARP_URL      SHARP_HF L"tree/main"
+#define SHARP_LICENCE_URL SHARP_HF L"blob/main/LICENSE"
+#define SHARP_TERMS    L"SHARP is Apple's research model. Its licence allows non-commercial research use only. Downloading it (1.3 GB) means you accept that licence."
+BOOL              depth_model_accepted(int i);         /* a licensed model's licence was accepted */
+void              depth_model_accept(int i);
 BOOL              depth_set_model_file(int i, const wchar_t *path);    /* a user model: remembers its .onnx */
 BOOL              depth_model_has_weights(const wchar_t *onnx);        /* FALSE: a small graph with no weights file beside it */
 void              depth_model_delete(int i);
@@ -332,7 +335,7 @@ BOOL update_check(BOOL install);                       /* now; install: a newer 
 void update_get(UpdateState *out);
 void update_on_timer(void);                            /* T_SHELL_UPDATE */
 void update_on_event(WPARAM wp, LPARAM lp);            /* WM_SP_UPDATE */
-void update_on_ui_closed(void);                        /* a ready update waits while the window is open */
+void update_on_ui_closed(BOOL bare);                        /* a ready update waits while the window is open */
 void update_shutdown(void);
 /* The latest release, shared with samples_update.c: its JSON (json_free it) and version, and one of its assets. */
 typedef struct JVal JVal;

@@ -13,7 +13,7 @@
 %d × %d on a %d × %d display	%d × %d auf einem %d × %d-Bildschirm
 %ls downloads %ls the first time.	%ls lädt beim ersten Mal %ls herunter.
 %ls needs more memory than this PC has.	%ls braucht mehr Speicher, als dieser PC hat.
-%ls needs your own .onnx file.	%ls braucht Ihre eigene .onnx-Datei.
+%ls downloads %ls once you accept its licence.	%ls lädt %ls herunter, sobald du die Lizenz akzeptierst.
 '%ls' can't be exported: its file is missing.	'%ls' kann nicht exportiert werden: Die Datei fehlt.
 '%ls' can't be shown because the file is missing.	'%ls' kann nicht angezeigt werden, da die Datei fehlt.
 (empty)	(leer)
@@ -446,8 +446,8 @@ Live wallpapers behind your desktop icons.	Live-Hintergründe hinter Ihren Deskt
 Website	Website
 Report a problem	Problem melden
 Free and open source (MIT)	Frei und quelloffen (MIT)
-SHARP isn't included	SHARP ist nicht enthalten
-Its licence doesn't let Screen+ include it. On the download page, open the fp16 folder and download model.onnx and model.onnx.data into one folder (1.3 GB). Then choose model.onnx.	Seine Lizenz erlaubt Screen+ nicht, es mitzuliefern. Öffnen Sie auf der Download-Seite den Ordner fp16 und laden Sie model.onnx und model.onnx.data in einen Ordner (1,3 GB). Wählen Sie dann model.onnx.
-Pick fp16: it looks the same as fp32 at half the size. Low on memory: int4. Not int8 or fp8: they look wrong or don't run.	Nehmen Sie fp16: sieht aus wie fp32, bei halber Größe. Wenig Speicher: int4. Nicht int8 oder fp8: sehen falsch aus oder laufen nicht.
-Open download page	Download-Seite öffnen
-Choose model.onnx…	model.onnx wählen…
+SHARP licence	SHARP-Lizenz
+SHARP is Apple's research model. Its licence allows non-commercial research use only. Downloading it (1.3 GB) means you accept that licence.	SHARP ist Apples Forschungsmodell. Die Lizenz erlaubt nur nicht-kommerzielle Forschung. Mit dem Download (1,3 GB) akzeptierst du diese Lizenz.
+Accept and download	Akzeptieren und herunterladen
+Read licence	Lizenz lesen
+Use my own .onnx…	Eigene .onnx verwenden…

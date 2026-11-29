@@ -350,17 +350,23 @@ BOOL urltools_present(void)
 /* Downloads t into dest (through dest.download); nothing is kept that isn't the pinned file. */
 BOOL fetch_pinned(const UrlTool *t, const wchar_t *dest, FetchProgress cb, void *ctx, wchar_t *err, size_t errCap)
 {
-    wchar_t part[SP_MAX_PATH], why[200];
+    wchar_t part[SP_MAX_PATH], why[200] = L"", url[SP_MAX_PATH];
     char hex[65] = "";
+    BOOL ok = FALSE;
     str_printf(part, SP_COUNTOF(part), L"%ls.download", dest);
-    HttpGet *g = http_open(t->url, 0, why, SP_COUNTOF(why));
-    BOOL ok = g && http_status(g) == 200;
-    if (g && !ok) str_printf(why, SP_COUNTOF(why), L"the server answered HTTP %d", http_status(g));
-    if (ok) ok = http_save(g, part, t->size, cb, ctx, hex, why, SP_COUNTOF(why));
-    http_close(g);
-    if (ok && strcmp(hex, t->sha256) != 0) {   /* never keep (or run) a binary that isn't the pinned one */
-        str_copy(why, SP_COUNTOF(why), L"the file did not match its published SHA-256 checksum");
-        ok = FALSE;
+    for (int n = 0; !ok && pinned_url(t->url, t->sha256, n, url, SP_COUNTOF(url)); n++) {
+        wchar_t w[200];
+        HttpGet *g = http_open(url, 0, w, SP_COUNTOF(w));
+        ok = g && http_status(g) == 200;
+        if (g && !ok) str_printf(w, SP_COUNTOF(w), L"the server answered HTTP %d", http_status(g));
+        if (ok) ok = http_save(g, part, t->size, cb, ctx, hex, w, SP_COUNTOF(w));
+        http_close(g);
+        if (ok && strcmp(hex, t->sha256) != 0) {   /* never keep (or run) a binary that isn't the pinned one */
+            str_copy(w, SP_COUNTOF(w), L"the file did not match its published SHA-256 checksum");
+            ok = FALSE;
+        }
+        if (!n) str_copy(why, SP_COUNTOF(why), w);  /* the official source's reason is the one worth showing */
+        if (!ok && cb && !cb(ctx, 0, t->size)) break;    /* cancelled */
     }
     if (ok && !MoveFileExW(part, dest, MOVEFILE_REPLACE_EXISTING)) {
         str_printf(why, SP_COUNTOF(why), L"it could not be saved (error %lu)", GetLastError());

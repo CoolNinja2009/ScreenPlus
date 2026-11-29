@@ -228,7 +228,12 @@ static void *worker(void *arg) {
 #endif
     for (;;) {
         lock(&g.lock);
-        if (g.quit) { unlock(&g.lock); break; }
+        if (g.quit) {
+            unlock(&g.lock);
+            /* a downloaded update waits while this window is open */
+            if (!getenv("BARE_CAPTURE")) json_free(sp_request((const char *[]){ "update", "closed", NULL }));
+            break;
+        }
         Job job = { 0 };
         bool have_job = g.job_count > 0;
         if (have_job) {

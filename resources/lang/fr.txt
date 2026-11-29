@@ -13,7 +13,7 @@
 %d × %d on a %d × %d display	%d × %d sur un écran de %d × %d
 %ls downloads %ls the first time.	%ls télécharge %ls la première fois.
 %ls needs more memory than this PC has.	%ls demande plus de mémoire que ce PC n'en a.
-%ls needs your own .onnx file.	%ls a besoin de votre propre fichier .onnx.
+%ls downloads %ls once you accept its licence.	%ls télécharge %ls dès que vous acceptez sa licence.
 '%ls' can't be exported: its file is missing.	'%ls' ne peut pas être exporté : son fichier est introuvable.
 '%ls' can't be shown because the file is missing.	'%ls' ne peut pas être affiché car le fichier est introuvable.
 (empty)	(vide)
@@ -446,8 +446,8 @@ Live wallpapers behind your desktop icons.	Des fonds d'écran animés derrière 
 Website	Site web
 Report a problem	Signaler un problème
 Free and open source (MIT)	Libre et open source (MIT)
-SHARP isn't included	SHARP n'est pas inclus
-Its licence doesn't let Screen+ include it. On the download page, open the fp16 folder and download model.onnx and model.onnx.data into one folder (1.3 GB). Then choose model.onnx.	Sa licence ne permet pas à Screen+ de l'inclure. Sur la page de téléchargement, ouvrez le dossier fp16 et téléchargez model.onnx et model.onnx.data dans un même dossier (1,3 Go). Choisissez ensuite model.onnx.
-Pick fp16: it looks the same as fp32 at half the size. Low on memory: int4. Not int8 or fp8: they look wrong or don't run.	Prenez fp16 : identique à fp32 pour moitié moins de place. Peu de mémoire : int4. Pas int8 ni fp8 : rendu faux ou ne fonctionne pas.
-Open download page	Ouvrir la page de téléchargement
-Choose model.onnx…	Choisir model.onnx…
+SHARP licence	Licence de SHARP
+SHARP is Apple's research model. Its licence allows non-commercial research use only. Downloading it (1.3 GB) means you accept that licence.	SHARP est le modèle de recherche d'Apple. Sa licence n'autorise que la recherche non commerciale. Le télécharger (1,3 Go) vaut acceptation de cette licence.
+Accept and download	Accepter et télécharger
+Read licence	Lire la licence
+Use my own .onnx…	Utiliser mon propre .onnx…

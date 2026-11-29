@@ -13,7 +13,7 @@
 %d × %d on a %d × %d display	%d × %d, %d × %d ডিসপ্লেতে
 %ls downloads %ls the first time.	%ls প্রথমবার %ls ডাউনলোড করে।
 %ls needs more memory than this PC has.	%ls-এর এই PC-র চেয়ে বেশি মেমরি দরকার।
-%ls needs your own .onnx file.	%ls-এর আপনার নিজের .onnx ফাইল দরকার।
+%ls downloads %ls once you accept its licence.	লাইসেন্স গ্রহণ করলে %ls %ls ডাউনলোড করে।
 '%ls' can't be exported: its file is missing.	'%ls' এক্সপোর্ট করা যাবে না: এর ফাইল নেই।
 '%ls' can't be shown because the file is missing.	ফাইল না থাকায় '%ls' দেখানো যাবে না।
 (empty)	(খালি)
@@ -446,8 +446,8 @@ Live wallpapers behind your desktop icons.	ডেস্কটপ আইকনে
 Website	ওয়েবসাইট
 Report a problem	সমস্যা জানান
 Free and open source (MIT)	বিনামূল্যে ও ওপেন সোর্স (MIT)
-SHARP isn't included	SHARP অন্তর্ভুক্ত নেই
-Its licence doesn't let Screen+ include it. On the download page, open the fp16 folder and download model.onnx and model.onnx.data into one folder (1.3 GB). Then choose model.onnx.	এর লাইসেন্স Screen+-কে এটি অন্তর্ভুক্ত করতে দেয় না। ডাউনলোড পেজে fp16 ফোল্ডার খুলুন এবং model.onnx ও model.onnx.data একই ফোল্ডারে ডাউনলোড করুন (1.3 GB)। তারপর model.onnx বেছে নিন।
-Pick fp16: it looks the same as fp32 at half the size. Low on memory: int4. Not int8 or fp8: they look wrong or don't run.	fp16 বেছে নিন: fp32-এর মতোই দেখায়, অর্ধেক আকারে। কম মেমরি: int4। int8 বা fp8 নয়: ভুল দেখায় বা চলে না।
-Open download page	ডাউনলোড পেজ খুলুন
-Choose model.onnx…	model.onnx বেছে নিন…
+SHARP licence	SHARP লাইসেন্স
+SHARP is Apple's research model. Its licence allows non-commercial research use only. Downloading it (1.3 GB) means you accept that licence.	SHARP হল Apple-এর গবেষণা মডেল। এর লাইসেন্স শুধু অ-বাণিজ্যিক গবেষণার অনুমতি দেয়। এটি ডাউনলোড (1.3 GB) করলে আপনি সেই লাইসেন্স গ্রহণ করছেন।
+Accept and download	গ্রহণ করে ডাউনলোড করুন
+Read licence	লাইসেন্স পড়ুন
+Use my own .onnx…	নিজের .onnx ব্যবহার করুন…

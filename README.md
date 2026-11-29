@@ -146,7 +146,7 @@ MIT, see [LICENSE](LICENSE). Third-party components are listed in [THIRD_PARTY_N
   ConvNeXt-Tiny for motion (MIT)
 - [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT)
 - [NSIS](https://nsis.sourceforge.io) for the installer
-- SHARP isn't included or downloaded. You supply your own `.onnx`, which stays under Apple's licence.
+- SHARP isn't included. It downloads (1.3 GB) only after you accept Apple's research-only licence, or you supply your own `.onnx`.
 
 Wallpapers in the screenshots belong to their authors. Screen+ is not affiliated with Lively Wallpaper, Wallpaper
 Engine or the Store's sites.

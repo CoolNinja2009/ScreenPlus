@@ -2243,7 +2243,7 @@ static LRESULT CALLBACK ui_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CLOSE:
         LOGI(L"ui: window closed (Screen+ keeps running in the notification area)");
         ui_destroy();
-        update_on_ui_closed();       /* a downloaded update was waiting for the window */
+        update_on_ui_closed(FALSE);  /* a downloaded update was waiting for the window */
         return 0;
     }
     return DefWindowProcW(h, msg, wp, lp);

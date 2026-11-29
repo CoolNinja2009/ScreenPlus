@@ -13,7 +13,7 @@
 %d × %d on a %d × %d display	%d × %d, %d × %d డిస్‌ప్లేపై
 %ls downloads %ls the first time.	%ls మొదటిసారి %ls ను డౌన్‌లోడ్ చేస్తుంది.
 %ls needs more memory than this PC has.	%ls కి ఈ PC లో ఉన్నదానికంటే ఎక్కువ మెమరీ కావాలి.
-%ls needs your own .onnx file.	%ls కి మీ సొంత .onnx ఫైల్ కావాలి.
+%ls downloads %ls once you accept its licence.	లైసెన్స్ అంగీకరించాక %ls %ls ను డౌన్‌లోడ్ చేస్తుంది.
 '%ls' can't be exported: its file is missing.	'%ls' ను ఎగుమతి చేయలేము: దాని ఫైల్ లేదు.
 '%ls' can't be shown because the file is missing.	ఫైల్ లేనందున '%ls' ను చూపించలేము.
 (empty)	(ఖాళీ)
@@ -446,8 +446,8 @@ Live wallpapers behind your desktop icons.	డెస్క్‌టాప్ ఐ
 Website	వెబ్‌సైట్
 Report a problem	సమస్యను నివేదించు
 Free and open source (MIT)	ఉచిత ఓపెన్ సోర్స్ (MIT)
-SHARP isn't included	SHARP చేర్చబడలేదు
-Its licence doesn't let Screen+ include it. On the download page, open the fp16 folder and download model.onnx and model.onnx.data into one folder (1.3 GB). Then choose model.onnx.	దాని లైసెన్స్ Screen+ దాన్ని చేర్చడానికి అనుమతించదు. డౌన్‌లోడ్ పేజీలో fp16 ఫోల్డర్ తెరిచి model.onnx మరియు model.onnx.data ను ఒకే ఫోల్డర్‌లో డౌన్‌లోడ్ చేయండి (1.3 GB). తర్వాత model.onnx ఎంచుకోండి.
-Pick fp16: it looks the same as fp32 at half the size. Low on memory: int4. Not int8 or fp8: they look wrong or don't run.	fp16 ఎంచుకోండి: fp32 లాగే కనిపిస్తుంది, సగం పరిమాణంలో. మెమరీ తక్కువ: int4. int8 లేదా fp8 వద్దు: తప్పుగా కనిపిస్తాయి లేదా పనిచేయవు.
-Open download page	డౌన్‌లోడ్ పేజీ తెరవండి
-Choose model.onnx…	model.onnx ఎంచుకోండి…
+SHARP licence	SHARP లైసెన్స్
+SHARP is Apple's research model. Its licence allows non-commercial research use only. Downloading it (1.3 GB) means you accept that licence.	SHARP అనేది Apple యొక్క పరిశోధన మోడల్. దీని లైసెన్స్ వాణిజ్యేతర పరిశోధన వినియోగాన్ని మాత్రమే అనుమతిస్తుంది. దీన్ని డౌన్‌లోడ్ (1.3 GB) చేయడం అంటే ఆ లైసెన్స్‌ను అంగీకరించడమే.
+Accept and download	అంగీకరించి డౌన్‌లోడ్ చేయి
+Read licence	లైసెన్స్ చదవండి
+Use my own .onnx…	నా సొంత .onnx వాడు…

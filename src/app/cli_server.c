@@ -1038,14 +1038,20 @@ static void cmd_store(Reply *r, const Req *q)
     sb_puts(&r->data, "]}");
 }
 
-/* SHARP isn't downloaded: this names the user's own .onnx and makes it the chosen model. */
+/* SHARP: `licence` opens Apple's licence, `agree` accepts it (the next cool with SHARP downloads it), a path names the
+ * user's own .onnx and makes it the chosen model. */
 static void cmd_sharp(Reply *r, const Req *q)
 {
     int i = depth_model_find(L"sharp");
     wchar_t f[SP_MAX_PATH];
-    if (q->argc > 1 && str_ieq(q->argv[1], L"page")) {   /* where to get it (the Bare window's button) */
-        shell_open(SHARP_URL);
-        say(r, L"Opened %ls\n", SHARP_URL);
+    if (q->argc > 1 && (str_ieq(q->argv[1], L"licence") || str_ieq(q->argv[1], L"license") || str_ieq(q->argv[1], L"page"))) {
+        shell_open(SHARP_LICENCE_URL);
+        say(r, L"Opened %ls\n", SHARP_LICENCE_URL);
+        return;
+    }
+    if (q->argc > 1 && str_ieq(q->argv[1], L"agree")) {
+        depth_model_accept(i);
+        say(r, L"Licence accepted. SHARP downloads the next time a picture is made cooler with it.\n");
         return;
     }
     if (q->argc > 1) {
@@ -1065,7 +1071,8 @@ static void cmd_sharp(Reply *r, const Req *q)
         app_save_config();
     }
     depth_model_file(i, f, SP_COUNTOF(f));
-    say(r, depth_model_ready(i) ? L"SHARP model: %ls\n" : L"No SHARP model yet. " SHARP_HOWTO L"\n" SHARP_WHICH L"\nDownload page: " SHARP_URL L"\nThen: screenplus sharp <model.onnx>\n", f);
+    if (depth_model_ready(i)) say(r, L"SHARP model: %ls\n", f);
+    else say(r, L"No SHARP model yet. " SHARP_TERMS L"\nLicence: " SHARP_LICENCE_URL L"\nAccept: screenplus sharp agree\nOr your own: screenplus sharp <model.onnx>\n");
 }
 
 /* ------------------------------------------------------------------ recordings and Make wallpaper cooler
@@ -1439,8 +1446,8 @@ static void cmd_cool(Reply *r, const Req *q)
             if (m < 0) { fail(r, L"Unknown model \"%ls\".", q->argv[2]); return; }
             depth_estimate(m, cool_seconds(e), &est);
             if (est.level == 0) { fail(r, L"%ls needs more memory than this PC has.", depth_model(m)->name); return; }
-            if (depth_model(m)->user && !depth_model_ready(m)) {
-                fail(r, L"%ls needs your own .onnx file. Get the fp16 folder's model.onnx and model.onnx.data from " SHARP_URL L", then: screenplus sharp <model.onnx>", depth_model(m)->name);
+            if (depth_model(m)->user && !depth_model_ready(m) && !depth_model_accepted(m)) {
+                fail(r, L"%ls needs its licence accepted first: " SHARP_LICENCE_URL L", then: screenplus sharp agree", depth_model(m)->name);
                 return;
             }
             str_copy(g_app.cfg.s.depthModel, SP_COUNTOF(g_app.cfg.s.depthModel), depth_model(m)->key);
@@ -1482,8 +1489,9 @@ static void cmd_cool(Reply *r, const Req *q)
         jstr(&r->data, m->name);
         sb_puts(&r->data, ",\"desc\":");
         jstr(&r->data, m->desc);
-        sb_printf(&r->data, ",\"ready\":%s,\"used\":%s,\"user\":%s,\"off\":%s,\"level\":%d,\"seconds\":%.1f,\"size\":%lld,\"rating\":",
+        sb_printf(&r->data, ",\"ready\":%s,\"used\":%s,\"user\":%s,\"accepted\":%s,\"off\":%s,\"level\":%d,\"seconds\":%.1f,\"size\":%lld,\"rating\":",
                   depth_model_ready(i) ? "true" : "false", i == used ? "true" : "false", m->user ? "true" : "false",
+                  depth_model_accepted(i) ? "true" : "false",
                   m->splat && secs > 0 ? "true" : "false", est.level, est.seconds, (long long)(m->size + m->dataSize));
         jstr(&r->data, k_coolLevels[SP_CLAMP(est.level, 0, 5)]);
         sb_puts(&r->data, "}");
@@ -2105,11 +2113,13 @@ static void settings_print(Reply *r)
     sb_puts(&r->data, "}");
 }
 
-/* update: check now and install a newer release; update check: only report it; update status. */
+/* update: check now and install a newer release; update check: only report it; update status.
+ * update closed: the Bare window says it is closing (not in the help: a downloaded update was waiting for it). */
 static void cmd_update(Reply *r, const Req *q)
 {
     const wchar_t *sub = q->argc > 1 ? q->argv[1] : L"";
     if (!sub[0] || str_ieq(sub, L"check")) update_check(!sub[0]);
+    else if (str_ieq(sub, L"closed")) update_on_ui_closed(TRUE);
     else if (!str_ieq(sub, L"status")) {
         fail(r, L"Usage: screenplus update [check | status]");
         return;
@@ -2427,7 +2437,7 @@ static void run(Reply *r, const Req *q)
         say(r, L"Screensaver wallpaper: %ls\n", e ? e->name : L"the desktop's");
     } else if (str_ieq(c, L"hide")) {
         ui_destroy();
-        update_on_ui_closed();          /* as the window's close: a downloaded update was waiting for it */
+        update_on_ui_closed(FALSE);     /* as the window's close: a downloaded update was waiting for it */
 #ifdef _WIN32
         say(r, L"Window closed (Screen+ keeps running in the notification area).\n");
 #else

@@ -4156,7 +4156,7 @@ static float draw_props_section(Ui *u, float x, float y, float w)
 /* Image and video wallpapers, and the interactive pages made from them (depth.c): the button, and the model list
  * that opens under the chosen model, each model rated for this PC. */
 static int g_depthList;                 /* the model list is open */
-static int g_sharpHelp;                 /* model index + 1: a user model with no file yet, how to get it shows */
+static int g_sharpHelp;                 /* model index + 1: a licensed model with no file yet, its licence shows */
 
 static const wchar_t *const k_levelNames[] = { L"Can't run", L"Very hard", L"Slow", L"OK", L"Good", L"Very good" };
 static const uint32_t k_levelColours[] = { 0x7A0E12, 0xA4161A, 0xE8833A, 0xD4A72C, 0x8BC34A, 0x3FB950 };
@@ -4209,19 +4209,19 @@ static float draw_cooler_section(Ui *u, float x, float y, float w, const Wallpap
     else if (cool && !g_app.cfg.s.htmlMouse) note = L"Mouse interaction is off in Settings.";
     else if (!cool && !busy && !depth_ready()) {
         depth_size_text(depth_model(chosen)->size + depth_model(chosen)->dataSize, size, SP_COUNTOF(size));
-        if (depth_model(chosen)->user) str_printf(noteBuf, SP_COUNTOF(noteBuf), L"%ls needs your own .onnx file.", depth_model(chosen)->name);
+        if (depth_model(chosen)->user && !depth_model_accepted(chosen))
+            str_printf(noteBuf, SP_COUNTOF(noteBuf), L"%ls downloads %ls once you accept its licence.", depth_model(chosen)->name, size);
         else str_printf(noteBuf, SP_COUNTOF(noteBuf), L"%ls downloads %ls the first time.", depth_model(chosen)->name, size);
         note = noteBuf;
     }
-    /* a user model picked with no file yet: how to get it, in place of the note */
+    /* a licensed model picked with no file yet: its licence, in place of the note */
     int help = g_sharpHelp && !busy && !depth_model_ready(g_sharpHelp - 1);
     if (!help) g_sharpHelp = 0;
-    float helpTextW = w - 36 - 36, how = 0.0f, which = 0.0f, helpH = 0.0f;
+    float helpTextW = w - 36 - 36, how = 0.0f, helpH = 0.0f;
     if (help) {
         note = NULL;
-        how = ui_text_height(SHARP_HOWTO, u->fWrap, helpTextW);
-        which = ui_text_height(SHARP_WHICH, u->fWrap, helpTextW);
-        helpH = 18 + 22 + 8 + how + 10 + which + 16 + 36 + 18;
+        how = ui_text_height(SHARP_TERMS, u->fWrap, helpTextW);
+        helpH = 18 + 22 + 8 + how + 16 + 36 + 18;
     }
     const float rowH = 58.0f;
     float noteH = busy || !note ? 0.0f : ui_text_height(note, u->fWrap, w - 36);
@@ -4332,17 +4332,17 @@ static float draw_cooler_section(Ui *u, float x, float y, float w, const Wallpap
         ui_rrect(p, 10, t->panelHover);
         ui_rrect_stroke(p, 10, 1.0f, t->border);
         ui_icon(GL_DOWNLOAD, u->fIconS, rectf(px, py, 20, 22), t->accent);
-        ui_text(L"SHARP isn't included", u->fBodyB, rectf(px + 28, py, helpTextW - 28, 22), t->text);
+        ui_text(L"SHARP licence", u->fBodyB, rectf(px + 28, py, helpTextW - 28, 22), t->text);
         py += 30;
-        ui_text(SHARP_HOWTO, u->fWrap, rectf(px, py, helpTextW, how + 4), t->text2);
-        py += how + 10;
-        ui_text(SHARP_WHICH, u->fWrap, rectf(px, py, helpTextW, which + 4), t->text3);
-        py += which + 16;
-        const wchar_t *open = L"Open download page", *pick = L"Choose model.onnx…", *later = L"Cancel";
-        float b0 = ui_button_width(open, GL_LINK), b1 = ui_button_width(pick, GL_FOLDER), b2 = ui_button_width(later, 0);
-        ui_button(HIT_ID(HK_SHARP_HELP, 0), rectf(px, py, b0, 36), open, GL_LINK, BTN_PRIMARY);
-        ui_button(HIT_ID(HK_SHARP_HELP, 1), rectf(px + b0 + 10, py, b1, 36), pick, GL_FOLDER, BTN_SECONDARY);
-        ui_button(HIT_ID(HK_SHARP_HELP, 2), rectf(p.right - 18 - b2, py, b2, 36), later, 0, BTN_GHOST);
+        ui_text(SHARP_TERMS, u->fWrap, rectf(px, py, helpTextW, how + 4), t->text2);
+        py += how + 16;
+        const wchar_t *agree = L"Accept and download", *read = L"Read licence", *pick = L"Use my own .onnx…", *later = L"Cancel";
+        float b0 = ui_button_width(agree, GL_DOWNLOAD), b1 = ui_button_width(read, GL_LINK), b2 = ui_button_width(pick, GL_FOLDER);
+        float b3 = ui_button_width(later, 0);
+        ui_button(HIT_ID(HK_SHARP_HELP, 3), rectf(px, py, b0, 36), agree, GL_DOWNLOAD, BTN_PRIMARY);
+        ui_button(HIT_ID(HK_SHARP_HELP, 0), rectf(px + b0 + 10, py, b1, 36), read, GL_LINK, BTN_SECONDARY);
+        ui_button(HIT_ID(HK_SHARP_HELP, 1), rectf(px + b0 + b1 + 20, py, b2, 36), pick, GL_FOLDER, BTN_SECONDARY);
+        ui_button(HIT_ID(HK_SHARP_HELP, 2), rectf(p.right - 18 - b3, py, b3, 36), later, 0, BTN_GHOST);
     } else if (note) {
         u->depthFill = u->depthTarget = 0.0f;
         ui_text(note, u->fWrap, rectf(x + 18, cy + 2, w - 36, noteH + 4.0f), failed ? t->danger : t->text2);
@@ -5176,7 +5176,13 @@ void pages_activate(int id, int dbl)
     case HK_SHARP_HELP: {
         int m = g_sharpHelp - 1;
         if (data == 0) {
-            shell_open(SHARP_URL);
+            shell_open(SHARP_LICENCE_URL);
+        } else if (data == 3) {
+            if (m >= 0) {
+                depth_model_accept(m);
+                g_sharpHelp = 0;
+                pages_activate(HIT_ID(HK_DEPTH_MODEL, m), 0);   /* accepted: go on as a pick of it, which downloads */
+            }
         } else if (data == 1) {
             if (m >= 0 && depth_choose_model(m, u->hwnd)) {
                 g_sharpHelp = 0;
@@ -5201,7 +5207,7 @@ void pages_activate(int id, int dbl)
             ui_invalidate();
             break;
         }
-        if (depth_model(data)->user && !depth_model_ready(data)) {   /* no file yet: how to get it first */
+        if (depth_model(data)->user && !depth_model_ready(data) && !depth_model_accepted(data)) {   /* its licence first */
             g_sharpHelp = data + 1;
             ui_invalidate();
             break;

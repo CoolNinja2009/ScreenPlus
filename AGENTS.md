@@ -109,8 +109,8 @@ apart from `#ifdef __APPLE__`, so Linux changes reach the Mac too. No Mac on the
   moved to `<exe>.old` before it is replaced.
 - Sample app wallpapers (from now on every new sample): C programs on Bare in Bare's `examples/<dir>/` (`.parent` window
   option, `examples/screenplus/screenplus_wallpaper.h` for the stdin protocol), built with `-DSCREENPLUS_BARE_UI=ON` by
-  `screenplus_sample_app` in `src/ui_bare/CMakeLists.txt` and packed by `cmake/pack_spf.cmake` into `build\<Name>.spf`, a
-  release asset on GitHub and GitLab (Windows only). Needs `BARE_COMMIT` to include the sample. All 16 samples are ported. Settings live in Customise, never drawn on the wallpaper: each program has its LivelyProperties.json built in (Bare's `examples/screenplus/embed_properties.cmake`) and prints it for `--screenplus-properties`; `library.c` (`app_ask_properties`) runs a lone .exe that holds that flag's name (hidden, at most 5 s) when no LivelyProperties.json sits beside it and writes what it prints there.
+  `screenplus_sample_app` in `src/ui_bare/CMakeLists.txt` and packed by `cmake/pack_spf.cmake` into `build\<Name>.spf`, all zipped into
+  `ScreenPlus-<ver>-sample-apps.zip`, a release asset on GitHub and GitLab (Windows only). Needs `BARE_COMMIT` to include the sample. All 16 samples are ported. Settings live in Customise, never drawn on the wallpaper: each program has its LivelyProperties.json built in (Bare's `examples/screenplus/embed_properties.cmake`) and prints it for `--screenplus-properties`; `library.c` (`app_ask_properties`) runs a lone .exe that holds that flag's name (hidden, at most 5 s) when no LivelyProperties.json sits beside it and writes what it prints there.
 - CI signs releases through SignPath Foundation once `SIGNPATH_ORGANIZATION_ID` (variable) and `SIGNPATH_API_TOKEN`
   (secret) exist: exes first, setup rebuilt with makensis around them, then setup. Setup is in `.signpath/`.
 - Microsoft Store: `scripts/make-msix.ps1` packs `build\` with `installer/msix/AppxManifest.xml` into `store\` (unsigned,
@@ -362,10 +362,11 @@ Renderer details:
   before its 5 s fade-out, 3 s crossfaded into its start, Opus) loops a Web Audio buffer; Volume 0 stops it, and like
   any page it is muted unless Sound is on.
 - SHARP (`k_models` key `sharp`, `user` + `splat`): one picture to ~1.2M 3D Gaussians. Its licence is non-commercial, so
-  nothing of it ships or downloads: never add weights or an export, and never download it for them. The one link the user
-  chose is `SHARP_URL` (app.h, their own Hugging Face conversion): picking SHARP with no file opens a panel in the Customise card
-  (`g_sharpHelp`, `HK_SHARP_HELP`: `SHARP_HOWTO`/`SHARP_WHICH`, fp16 since ORT 1.24 can't run fp8; Open download page,
-  Choose model.onnx…, Cancel; drawn in Screen+'s style, not a system dialog the user disliked), and the CLI's messages name it. The user picks their own ONNX
+  nothing of it ships. Its fp16 export downloads from `SHARP_HF` (app.h, the user's own Hugging Face conversion, pinned in k_models)
+  only after the user accepts the licence (2026-11-29, the user's choice): picking SHARP with no file and no acceptance opens a panel in the Customise card
+  (`g_sharpHelp`, `HK_SHARP_HELP`: `SHARP_TERMS`; Accept and download, Read licence (`SHARP_LICENCE_URL`), Use my own .onnx…, Cancel;
+  drawn in Screen+'s style, not a system dialog the user disliked). Acceptance is `depth\models\sharp\licence.txt`
+  (`depth_model_accept`; CLI `screenplus sharp agree`, JSON `accepted`). Weights download before the graph, since a user model counts as there once its .onnx is. Or the user picks their own ONNX
   export (Customise's model list or `screenplus sharp <file.onnx>`); the path waits in `depth\models\sharp\path.txt`, or
   any `.onnx` is put in that folder. `keep_user_model` (next job, or link-only at start) then hard-links or copies it
   and the weights its graph names (`weight_files` reads them from the .onnx) into that folder and drops `path.txt`, so it stays if the original goes. Over 2 GB an
