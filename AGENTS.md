@@ -55,7 +55,13 @@ Apple silicon, macOS 12+. Built from `src/linux/CMakeLists.txt` (`if(APPLE)`): t
 apart from `#ifdef __APPLE__`, so Linux changes reach the Mac too. No Mac on the dev PC: a tester runs
 `bash scripts/build-mac.sh [--run]` (brew deps, `Screen+.app`, dylibbundler, ad-hoc codesign, `.dmg`) and sends back
 `scripts/mac-report.sh`'s zip. A tester with only the .dmg runs its `Test Screen+.command` (`scripts/mac-test.sh`: isolated data dir and
-socket, test media made by build-mac.sh, yes/no questions, a memory watchdog; zip and summary on the Desktop). The
+socket, test media made by build-mac.sh, yes/no questions, a memory watchdog; zip and summary on the Desktop).
+`scripts/mac-autotest.sh` (the kit's `Test Screen+ automatically.command`, and the last step of `macos-test.yml`) runs the
+same checks with no tester: `scripts/mac-probe.swift` (built by build-mac.sh) captures the engine's desktop window with
+ScreenCaptureKit (look the window up again after every change: a new wallpaper is a new window) and measures it (moving =
+two captures 1.5 s apart differ), meters the engine's sound and moves the pointer; without Screen Recording/Accessibility
+those checks SKIP. Its exit status is the number of FAILs. `import --apply` of a file already in the library doesn't
+apply it: the tests use `apply <name>`. The
 window's see-through glass (`mac_glass.m`) is off unless `SP_MAC_GLASS=glass|blur`: Liquid Glass crashed on 2026-11-27. No CI builds macOS for now (the user's choice); a tester gets a source zip with
 `Bare/` beside `ScreenPlus/` (build-mac.sh uses it). Syntax-check C here with zig:
 `python -m pip install ziglang`, `zig cc -target aarch64-macos -fsyntax-only -include src/mac/posix_mac.h ...`

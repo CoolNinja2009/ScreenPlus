@@ -129,7 +129,7 @@ wallpaper() {   # wallpaper <id> <file> <question>
 step "Wallpapers (look at your desktop; move windows aside if needed)"
 wallpaper video.h264 "$MEDIA/video-h264.mp4" "Is a moving test pattern (colour bars with a running counter) on your desktop, behind the icons, on every display?"
 wallpaper video.hevc "$MEDIA/video-hevc.mov" "Is a different moving pattern (a moving colour gradient) on the desktop now?"
-wallpaper video.webm "$MEDIA/video-vp9.webm" "WebM video: are moving SMPTE colour bars (vertical stripes) on the desktop?"
+wallpaper video.webm "$MEDIA/video-vp9.webm" "WebM video: are SMPTE colour bars (vertical stripes) with a white square moving across them on the desktop?"
 wallpaper picture.png "$MEDIA/picture.png" "Is a still colour gradient picture on the desktop?"
 wallpaper picture.gif "$MEDIA/anim.gif" "Is a small animated (moving) test pattern on the desktop?"
 
@@ -154,7 +154,7 @@ else result page.pointer FAIL "settings set html_mouse on failed"; fi
 
 # ------------------------------------------------------------------ playback controls
 step "Playback controls"
-spc import "$MEDIA/video-h264.mp4" --apply; sleep 3
+spc apply video-h264; sleep 3      # not import --apply: a file already in the library isn't applied again
 spc pause; sleep 2; ask pause "Pause: did the moving pattern freeze?"
 spc resume; sleep 2; ask resume "Resume: is it moving again?"
 spc look set brightness 60 contrast 30; sleep 2; ask look "Look: did it get clearly brighter / more contrasty?"
