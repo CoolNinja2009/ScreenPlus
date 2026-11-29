@@ -15,7 +15,7 @@ Live wallpapers for Windows and Linux.
 Screen+ sets videos, GIFs, pictures and web pages as your desktop wallpaper. It is a native app written in C
 and pauses rendering when the wallpaper is hidden. Most Lively Wallpaper wallpapers work without changes.
 
-**[Download](https://github.com/CoolNinja2009/ScreenPlus/releases/latest)** for Windows 10 or 11 (64-bit) and Linux (KDE Plasma 6 or Hyprland).
+**[Download](https://github.com/CoolNinja2009/ScreenPlus/releases/latest)** for Windows 10 or 11 (64-bit) and Linux (KDE Plasma 6, Hyprland, or X11 desktops such as XFCE).
 Linux support is experimental and may be unstable on some setups.
 
 ## Features
@@ -137,7 +137,7 @@ different folder.
 
 ## Linux
 
-KDE Plasma 6 and Hyprland. GNOME isn't supported yet. The window is `screenplus show`; there's no tray or screensaver yet.
+KDE Plasma 6, Hyprland and X11 desktops such as XFCE (there the wallpaper covers the desktop icons). GNOME isn't supported yet. The window is `screenplus show`; there's no tray or screensaver yet.
 Any distribution with glibc 2.39 or newer (Ubuntu 24.04, KDE neon, Debian 13, Fedora, openSUSE, Arch and later). Unpack
 `ScreenPlus-<version>-linux-x86_64.tar.gz` and run `./install.sh`: it finds what your system is missing and offers to
 install it with your package manager (apt, dnf, zypper or pacman). `./install.sh --check` only reports. There are also

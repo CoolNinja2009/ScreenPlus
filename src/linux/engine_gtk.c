@@ -1,10 +1,15 @@
 /* screenplus-engine: the Hyprland renderer. One layer-shell background window per display, showing a wallpaper
  * through libmpv (video, GIF, image) or WebKitGTK (web pages). Like the Windows engine it reads config.ini
  * itself; the service sends SIGUSR1 to reload it and SIGTERM to stop. Works on any compositor with
- * wlr-layer-shell, but pause on fullscreen reads Hyprland's socket. */
+ * wlr-layer-shell, but pause on fullscreen reads Hyprland's socket. On X11 (XFCE and the like) each display gets a
+ * _NET_WM_WINDOW_TYPE_DESKTOP window instead, and the focused window comes from _NET_ACTIVE_WINDOW. */
 #include <gtk/gtk.h>
 #include <glib-unix.h>
 #include <gtk4-layer-shell.h>
+#ifdef GDK_WINDOWING_X11
+#include <gdk/x11/gdkx.h>
+#include <X11/Xatom.h>
+#endif
 #include <webkit/webkit.h>
 #include <mpv/client.h>
 #include <mpv/render_gl.h>
@@ -59,13 +64,20 @@ BOOL upscale_model_ready(void)
 
 /* ------------------------------------------------------------------ mpv */
 
+static int g_x11;                         /* an X11 session: desktop windows, not layer-shell */
+
 static void *mpv_proc(void *ctx, const char *name)
 {
     (void)ctx;
     static void *(*get)(const char *);
     if (!get) {
-        void *egl = dlopen("libEGL.so.1", RTLD_NOW | RTLD_GLOBAL);   /* GTK has it loaded already */
-        if (egl) *(void **)&get = dlsym(egl, "eglGetProcAddress");
+        int glx = 0;
+#ifdef GDK_WINDOWING_X11
+        GdkDisplay *d = gdk_display_get_default();
+        glx = GDK_IS_X11_DISPLAY(d) && !gdk_x11_display_get_egl_display(d);   /* GTK chose GLX over EGL */
+#endif
+        void *lib = dlopen(glx ? "libGL.so.1" : "libEGL.so.1", RTLD_NOW | RTLD_GLOBAL);   /* GTK has it loaded already */
+        if (lib) *(void **)&get = dlsym(lib, glx ? "glXGetProcAddressARB" : "eglGetProcAddress");
     }
     return get ? get(name) : NULL;
 }
@@ -456,6 +468,122 @@ static Slot *slot_for(const char *monitor)
     return free_slot;
 }
 
+/* ------------------------------------------------------------------ X11 */
+
+#ifdef GDK_WINDOWING_X11
+static Display *x11_dpy(void) { return gdk_x11_display_get_xdisplay(gdk_display_get_default()); }
+
+static Atom x11_atom(const char *name) { return XInternAtom(x11_dpy(), name, False); }
+
+/* A window property of 32-bit items; NULL when absent. XFree() it. */
+static unsigned long *x11_prop(Window w, const char *name, Atom type, unsigned long *count)
+{
+    Atom got;
+    int fmt;
+    unsigned long n = 0, after;
+    unsigned char *data = NULL;
+    *count = 0;
+    if (XGetWindowProperty(x11_dpy(), w, x11_atom(name), 0, 64, False, type, &got, &fmt, &n, &after, &data) != Success
+        || !data || fmt != 32 || !n) {
+        if (data) XFree(data);
+        return NULL;
+    }
+    *count = n;
+    return (unsigned long *)data;
+}
+
+static Window x11_active(void)
+{
+    unsigned long n;
+    unsigned long *v = x11_prop(DefaultRootWindow(x11_dpy()), "_NET_ACTIVE_WINDOW", XA_WINDOW, &n);
+    Window w = v ? (Window)v[0] : None;
+    if (v) XFree(v);
+    return w;
+}
+
+static int x11_active_pid(void)
+{
+    Window w = x11_active();
+    if (!w) return 0;
+    GdkDisplay *gd = gdk_display_get_default();
+    gdk_x11_display_error_trap_push(gd);                 /* the window may be gone already */
+    unsigned long n;
+    unsigned long *v = x11_prop(w, "_NET_WM_PID", XA_CARDINAL, &n);
+    int pid = v ? (int)v[0] : 0;
+    if (v) XFree(v);
+    gdk_x11_display_error_trap_pop_ignored(gd);
+    return pid;
+}
+
+/* The focused window is fullscreen and its middle is on this display. */
+static int x11_fullscreen_on(const GdkRectangle *geo)
+{
+    Window w = x11_active();
+    if (!w) return 0;
+    GdkDisplay *gd = gdk_display_get_default();
+    gdk_x11_display_error_trap_push(gd);
+    unsigned long n;
+    unsigned long *st = x11_prop(w, "_NET_WM_STATE", XA_ATOM, &n);
+    Atom fs = x11_atom("_NET_WM_STATE_FULLSCREEN");
+    int on = 0;
+    for (unsigned long i = 0; st && i < n; i++) on |= (Atom)st[i] == fs;
+    if (st) XFree(st);
+    XWindowAttributes a;
+    Window child;
+    int x, y;
+    if (on && XGetWindowAttributes(x11_dpy(), w, &a)
+        && XTranslateCoordinates(x11_dpy(), w, DefaultRootWindow(x11_dpy()), a.width / 2, a.height / 2, &x, &y, &child))
+        on = x >= geo->x && x < geo->x + geo->width && y >= geo->y && y < geo->y + geo->height;
+    gdk_x11_display_error_trap_pop_ignored(gd);
+    return on;
+}
+
+/* Before the window maps: the desktop type puts it under every window, on every workspace, out of the taskbar and
+ * the window switcher; the size hints pin it to the display. */
+static void x11_desktop_window(GtkWindow *w, const GdkRectangle *g)
+{
+    gtk_window_set_decorated(w, FALSE);
+    gtk_window_set_default_size(w, g->width, g->height);
+    gtk_widget_set_can_focus(GTK_WIDGET(w), FALSE);
+    gtk_widget_realize(GTK_WIDGET(w));
+    GdkSurface *sf = gtk_native_get_surface(GTK_NATIVE(w));
+    Display *d = x11_dpy();
+    Window xw = gdk_x11_surface_get_xid(sf);
+    Atom type = x11_atom("_NET_WM_WINDOW_TYPE_DESKTOP");
+    XChangeProperty(d, xw, x11_atom("_NET_WM_WINDOW_TYPE"), XA_ATOM, 32, PropModeReplace, (unsigned char *)&type, 1);
+    unsigned long all = 0xFFFFFFFFul;
+    XChangeProperty(d, xw, x11_atom("_NET_WM_DESKTOP"), XA_CARDINAL, 32, PropModeReplace, (unsigned char *)&all, 1);
+    gdk_x11_surface_set_skip_taskbar_hint(sf, TRUE);
+    gdk_x11_surface_set_skip_pager_hint(sf, TRUE);
+    XSizeHints hints = { 0 };
+    hints.flags = USPosition | PPosition | USSize | PSize | PMinSize | PMaxSize;
+    hints.x = g->x; hints.y = g->y;
+    hints.width = hints.min_width = hints.max_width = g->width;
+    hints.height = hints.min_height = hints.max_height = g->height;
+    XSetWMNormalHints(d, xw, &hints);
+    XWMHints wm = { 0 };
+    wm.flags = InputHint;
+    wm.input = False;                                /* keys never come here */
+    XSetWMHints(d, xw, &wm);
+    XMoveResizeWindow(d, xw, g->x, g->y, (unsigned)g->width, (unsigned)g->height);
+}
+
+/* After mapping: some window managers place a new window themselves, so move it again, and keep it at the bottom. */
+static void x11_on_map(GtkWidget *w, gpointer data)
+{
+    const GdkRectangle *g = &((Slot *)data)->geo;
+    GdkSurface *sf = gtk_native_get_surface(GTK_NATIVE(w));
+    if (!sf) return;
+    Window xw = gdk_x11_surface_get_xid(sf);
+    XMoveResizeWindow(x11_dpy(), xw, g->x, g->y, (unsigned)g->width, (unsigned)g->height);
+    XLowerWindow(x11_dpy(), xw);
+    XFlush(x11_dpy());
+}
+#else
+static int x11_active_pid(void) { return 0; }
+static int x11_fullscreen_on(const GdkRectangle *geo) { (void)geo; return 0; }
+#endif
+
 static void slot_open(Slot *s, GdkMonitor *mon, const WallpaperEntry *e, const GdkRectangle *span)
 {
     GtkWidget *view = e->type == WP_HTML ? web_view(s, e) : mpv_view(s, e, span);
@@ -464,6 +592,20 @@ static void slot_open(Slot *s, GdkMonitor *mon, const WallpaperEntry *e, const G
         return;
     }
     GtkWindow *w = GTK_WINDOW(gtk_application_window_new(g_app));
+#ifdef GDK_WINDOWING_X11
+    if (g_x11) {
+        gtk_window_set_title(w, "Screen+ wallpaper");
+        x11_desktop_window(w, &s->geo);
+        g_signal_connect(w, "map", G_CALLBACK(x11_on_map), s);
+        gtk_window_set_child(w, view);
+        gtk_window_present(w);
+        s->win = w;
+        str_copy(s->wallpaper, SP_COUNTOF(s->wallpaper), e->id);
+        s->span = span != NULL;
+        LOGI(L"engine: '%ls' on %s (X11)", e->name, s->monitor);
+        return;
+    }
+#endif
     gtk_layer_init_for_window(w);
     gtk_layer_set_namespace(w, "screenplus");
     gtk_layer_set_layer(w, GTK_LAYER_SHELL_LAYER_BACKGROUND);
@@ -526,13 +668,13 @@ static int should_pause(const Slot *s)
         checked = now;
     }
     return g_cfg.s.paused || g_appHeld || (g_cfg.s.pauseOnBattery && battery)
-        || (g_cfg.s.pauseOnFullscreen && hypr_fullscreen_on(s->monitor));
+        || (g_cfg.s.pauseOnFullscreen && (g_x11 ? x11_fullscreen_on(&s->geo) : hypr_fullscreen_on(s->monitor)));
 }
 
 static gboolean tick(gpointer data)
 {
     (void)data;
-    int held = g_cfg.s.pauseApps[0] && sp_pid_matches(hypr_active_pid(), g_cfg.s.pauseApps);
+    int held = g_cfg.s.pauseApps[0] && sp_pid_matches(g_x11 ? x11_active_pid() : hypr_active_pid(), g_cfg.s.pauseApps);
     if (held != g_appHeld) LOGI(L"app rules: %ls", held ? L"a pause app is focused; pausing" : L"pause app left; resuming");
     g_appHeld = held;
     for (int i = 0; i < SP_MAX_MONITORS; i++) {
@@ -583,7 +725,7 @@ static void sync_slots(void)
             GdkRectangle g;
             gdk_monitor_get_geometry(m, &g);
             int moved = memcmp(&g, &s->geo, sizeof g) != 0;
-            if (!e || !str_ieq(s->wallpaper, e->id) || s->span != useSpan || (useSpan && moved)) {
+            if (!e || !str_ieq(s->wallpaper, e->id) || s->span != useSpan || ((useSpan || g_x11) && moved)) {
                 slot_clear(s);
                 s->geo = g;
                 if (e) slot_open(s, m, e, useSpan ? &box : NULL);
@@ -675,7 +817,10 @@ static void on_monitors(GListModel *list, guint pos, guint removed, guint added,
 static void on_activate(GApplication *app, gpointer data)
 {
     (void)data;
-    if (!gtk_layer_is_supported()) {
+#ifdef GDK_WINDOWING_X11
+    g_x11 = GDK_IS_X11_DISPLAY(gdk_display_get_default());
+#endif
+    if (!g_x11 && !gtk_layer_is_supported()) {
         LOGE(L"engine: this compositor has no wlr-layer-shell");
         g_application_quit(app);
         return;
@@ -692,6 +837,10 @@ static void on_activate(GApplication *app, gpointer data)
 
 int main(int argc, char **argv)
 {
+    /* JavaScriptCore suspends its threads with SIGUSR1 unless told otherwise; that is our reload signal, and a reload
+     * with a page open crashed in its handler. SIGPWR is free here. Before WebKit starts. */
+    setenv("JSC_SIGNAL_FOR_GC", "30", 0);
+    signal(SIGUSR1, SIG_IGN);       /* a reload sent before on_activate would kill us; it reads config.ini there anyway */
     gtk_disable_setlocale();
     setlocale(LC_CTYPE, "");
     paths_init();

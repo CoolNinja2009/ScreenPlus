@@ -14,7 +14,7 @@ app must also reach the Linux app in the same change (shared code, or its `src/l
 Hyprland, the Plasma plugin's QML for KDE, `linux/cli.c` help). If it can't apply on Linux, say so in the report.
 
 ## Linux (`src/linux/`; merged into main for 2.0, both platforms release together)
-KDE Plasma 6 and Hyprland: no tray, GNOME or screensaver. `compat.h`/`compat.c` stand in for the Win32 the
+KDE Plasma 6, Hyprland and X11 desktops (XFCE, MATE...): no tray, GNOME or screensaver. `compat.h`/`compat.c` stand in for the Win32 the
 shared code uses, so `config.c`, `json.c`, `log.c`, `util.c`, `paths.c`, `library.c`, `cli_server.c` and `wallpaper_api.c` build
 unchanged (guards are `#ifdef _WIN32`; `SP_SEP_W` is the path separator; every compat file call turns `\` into `/`).
 Wide format strings use `%ls`; `%s` is a narrow string on Linux, a wide one on Windows.
@@ -26,6 +26,10 @@ Wide format strings use `%ls`; `%s` is a narrow string on Linux, a wide one on W
   the matching events in the page (`html_mouse`). Each switch makes a new view (`main.qml`). A changed plugin needs plasmashell restarted to load.
 - Hyprland: `screenplus-engine` = `engine_gtk.c`, a layer-shell window per display, libmpv (video, images) or WebKitGTK (pages).
   Reads config.ini itself; SIGUSR1 reloads. `desktop_hypr.c` reads Hyprland's socket. Load files only after mpv's render context exists.
+- X11 (`DESK_X11`: an X11 session that is not KDE or GNOME): the same engine, a `_NET_WM_WINDOW_TYPE_DESKTOP` window per display
+  instead of layer-shell (above xfdesktop, so icons are covered); `desktop_x11.c` reads displays from `xrandr`; fullscreen and
+  app rules from `_NET_ACTIVE_WINDOW`. JSC suspends threads with SIGUSR1 by default: the engine sets `JSC_SIGNAL_FOR_GC=30`,
+  and the service starts it with SIGUSR1 ignored (a reload before `on_activate` killed it).
 - Window: `screenplus-ui.so` (`screenplus show`), dlopened by the service so the service stays plain libc, running on its thread (`ui_pump`).
   `ui_core.c`, `ui_pages.c`, `textedit.c` are shared with Windows: `d2d_cairo.c` is the Direct2D/DirectWrite subset they use on Cairo and Pango,
   `win_ui.h` the window messages and USER32 calls, `ui_sdl.c` feeds SDL3 events to `ui_proc`, draws menus and dialogs. Thumbnails: `ui_thumbs.c`, system ffmpeg (stills first, then animations, as `src/ui/thumbs.c`; pages with no preview of their own are recorded, see `preview.c`).

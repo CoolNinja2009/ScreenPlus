@@ -183,7 +183,7 @@ static int cmd_start(void)
     }
     DesktopKind k = desktop_detect();
     if (k == DESK_UNKNOWN) {
-        fputs("This desktop isn't supported yet. Screen+ for Linux runs on KDE Plasma and Hyprland.\n", stderr);
+        fputs("This desktop isn't supported yet. Screen+ for Linux runs on KDE Plasma, Hyprland and X11 desktops such as XFCE.\n", stderr);
         return EXIT_FAILED;
     }
     pid_t pid = fork();

@@ -5,7 +5,7 @@
 # Qt WebEngine, and the commands it runs. Anything missing is named in the distribution's own packages and, when run
 # from a terminal, installed with sudo after asking (apt, dnf, zypper, pacman).
 #   --yes    install missing packages without asking     --check  only report what is missing (exit 1 if anything is)
-#   --no-deps  skip the check (update.sh)                SCREENPLUS_DESKTOP=kde|hyprland|both  check for that desktop
+#   --no-deps  skip the check (update.sh)                SCREENPLUS_DESKTOP=kde|hyprland|x11|both  check for that desktop
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 app="${XDG_DATA_HOME:-$HOME/.local/share}/screenplus-app"
@@ -25,14 +25,18 @@ os=$( (. /etc/os-release 2>/dev/null; echo "${ID:-} ${ID_LIKE:-}") || true)
 pm=
 for c in apt-get dnf zypper pacman; do command -v $c >/dev/null 2>&1 && { pm=$c; break; }; done
 
-kde= hypr=
+kde= hypr= x11=
 case "${SCREENPLUS_DESKTOP:-}" in
-    kde) kde=1 ;; hyprland) hypr=1 ;; both) kde=1; hypr=1 ;;
+    kde) kde=1 ;; hyprland) hypr=1 ;; x11) x11=1 ;; both) kde=1; hypr=1 ;;
     *)
-        case "${XDG_CURRENT_DESKTOP:-}" in *KDE*) kde=1 ;; *[Hh]yprland*) hypr=1 ;; esac
-        if [ -z "$kde$hypr" ]; then      # not in the session (SSH, a TTY): whatever is installed
+        case "${XDG_CURRENT_DESKTOP:-}" in
+            *KDE*) kde=1 ;; *[Hh]yprland*) hypr=1 ;; *GNOME*) ;;
+            *) [ "${XDG_SESSION_TYPE:-}" = x11 ] && x11=1 ;;    # XFCE, MATE, Cinnamon, LXQt...
+        esac
+        if [ -z "$kde$hypr$x11" ]; then      # not in the session (SSH, a TTY): whatever is installed
             command -v plasmashell >/dev/null 2>&1 && kde=1
             command -v Hyprland >/dev/null 2>&1 && hypr=1
+            command -v xfce4-session >/dev/null 2>&1 && x11=1
         fi ;;
 esac
 
@@ -53,13 +57,13 @@ check_system() {
     elif [ "$(printf '%s\n' "$glibc" | awk -F. '{print ($1 > 2 || ($1 == 2 && $2 >= 39))}')" != 1 ]; then
         note "glibc $glibc is too old: Screen+ needs 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 or later)."
     fi
-    if [ -z "$kde$hypr" ]; then note "Neither KDE Plasma nor Hyprland found: Screen+ for Linux runs on those two."; fi
+    if [ -z "$kde$hypr$x11" ]; then note "No supported desktop found: Screen+ for Linux runs on KDE Plasma, Hyprland and X11 desktops such as XFCE."; fi
     if [ -n "$kde" ]; then
         ps=$(command -v plasmashell 2>/dev/null || true)     # Plasma 5 is built on Qt 5
         if [ -n "$ps" ] && libs "$ps" | grep -q libQt5Core; then note "This is Plasma 5: Screen+ needs Plasma 6."; fi
     fi
     progs="screenplus screenplus-ui.so screenplus-depth.so"
-    [ -n "$hypr" ] && progs="$progs screenplus-engine"
+    [ -n "$hypr$x11" ] && progs="$progs screenplus-engine"
     for p in $progs; do
         [ -f "$here/$p" ] || continue
         for l in $(libs "$here/$p" | awk '/not found/ {print $1}'); do
@@ -77,6 +81,7 @@ check_system() {
         done
     fi
     for c in ffmpeg curl bsdtar; do command -v $c >/dev/null 2>&1 || need "cmd:$c"; done
+    if [ -n "$x11" ]; then command -v xrandr >/dev/null 2>&1 || need "cmd:xrandr"; fi
     # Vulkan: the Bare window draws with it. A driver for the GPU (AMD, Intel: Mesa's), else Mesa's software one
     # (virtual machines, a GPU without a driver). NVIDIA's own driver brings its own.
     ldconfig -p 2>/dev/null | grep -q 'libvulkan\.so\.1 ' || [ -e /usr/lib/libvulkan.so.1 ] ||
@@ -135,8 +140,8 @@ package() {
                 *" neon "*) case $name in QtMultimedia) echo qt6-multimedia ;; *) echo qt6-webengine ;; esac ;;
                 *) case $name in QtMultimedia) echo qml6-module-qtmultimedia ;; *) echo qml6-module-qtwebengine ;; esac ;;
             esac ;;
-        apt-get:cmd) [ "$name" = bsdtar ] && echo libarchive-tools || echo "$name" ;;
-        pacman:cmd) [ "$name" = bsdtar ] && echo libarchive || echo "$name" ;;
+        apt-get:cmd) case $name in bsdtar) echo libarchive-tools ;; xrandr) echo x11-xserver-utils ;; *) echo "$name" ;; esac ;;
+        pacman:cmd) case $name in bsdtar) echo libarchive ;; xrandr) echo xorg-xrandr ;; *) echo "$name" ;; esac ;;
         *:cmd) echo "$name" ;;
         apt-get:lib)
             case $name in
