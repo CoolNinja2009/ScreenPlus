@@ -446,3 +446,8 @@ Live wallpapers behind your desktop icons.	டெஸ்க்டாப் ஐக
 Website	இணையதளம்
 Report a problem	சிக்கலைத் தெரிவி
 Free and open source (MIT)	இலவச திறந்த மூலம் (MIT)
+SHARP isn't included	SHARP சேர்க்கப்படவில்லை
+Its licence doesn't let Screen+ include it. On the download page, open the fp16 folder and download model.onnx and model.onnx.data into one folder (1.3 GB). Then choose model.onnx.	அதன் உரிமம் Screen+ அதைச் சேர்க்க அனுமதிக்கவில்லை. பதிவிறக்கப் பக்கத்தில் fp16 கோப்புறையைத் திறந்து model.onnx மற்றும் model.onnx.data ஐ ஒரே கோப்புறையில் பதிவிறக்கவும் (1.3 GB). பிறகு model.onnx ஐத் தேர்ந்தெடுக்கவும்.
+Pick fp16: it looks the same as fp32 at half the size. Low on memory: int4. Not int8 or fp8: they look wrong or don't run.	fp16 ஐத் தேர்ந்தெடுக்கவும்: fp32 போலவே தெரியும், பாதி அளவில். நினைவகம் குறைவு: int4. int8 அல்லது fp8 வேண்டாம்: தவறாகத் தெரியும் அல்லது இயங்காது.
+Open download page	பதிவிறக்கப் பக்கத்தைத் திற
+Choose model.onnx…	model.onnx ஐத் தேர்ந்தெடு…

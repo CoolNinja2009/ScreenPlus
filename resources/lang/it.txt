@@ -446,3 +446,8 @@ Live wallpapers behind your desktop icons.	Sfondi animati dietro le icone del de
 Website	Sito web
 Report a problem	Segnala un problema
 Free and open source (MIT)	Libero e open source (MIT)
+SHARP isn't included	SHARP non è incluso
+Its licence doesn't let Screen+ include it. On the download page, open the fp16 folder and download model.onnx and model.onnx.data into one folder (1.3 GB). Then choose model.onnx.	La sua licenza non consente a Screen+ di includerlo. Nella pagina di download apri la cartella fp16 e scarica model.onnx e model.onnx.data nella stessa cartella (1,3 GB). Poi scegli model.onnx.
+Pick fp16: it looks the same as fp32 at half the size. Low on memory: int4. Not int8 or fp8: they look wrong or don't run.	Scegli fp16: uguale a fp32 a metà dimensione. Poca memoria: int4. Non int8 o fp8: risultano sbagliati o non funzionano.
+Open download page	Apri pagina di download
+Choose model.onnx…	Scegli model.onnx…

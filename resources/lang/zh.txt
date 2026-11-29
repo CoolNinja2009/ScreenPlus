@@ -446,3 +446,8 @@ Live wallpapers behind your desktop icons.	在桌面图标后面播放的动态�
 Website	网站
 Report a problem	报告问题
 Free and open source (MIT)	免费开源（MIT）
+SHARP isn't included	未包含 SHARP
+Its licence doesn't let Screen+ include it. On the download page, open the fp16 folder and download model.onnx and model.onnx.data into one folder (1.3 GB). Then choose model.onnx.	其许可证不允许 Screen+ 附带它。在下载页面打开 fp16 文件夹，将 model.onnx 和 model.onnx.data 下载到同一文件夹 (1.3 GB)，然后选择 model.onnx。
+Pick fp16: it looks the same as fp32 at half the size. Low on memory: int4. Not int8 or fp8: they look wrong or don't run.	选 fp16：效果与 fp32 相同，大小减半。内存不足：int4。不要用 int8 或 fp8：效果错误或无法运行。
+Open download page	打开下载页面
+Choose model.onnx…	选择 model.onnx…

@@ -254,6 +254,10 @@ BOOL              depth_model_ready(int i);            /* its files are download
 void              depth_model_file(int i, wchar_t *out, size_t cap);   /* model.onnx */
 void              depth_model_dir(int i, wchar_t *out, size_t cap);    /* its folder: backend record, weights */
 BOOL              depth_choose_model(int i, HWND owner);               /* a user model: asks for its .onnx; FALSE: cancelled */
+/* Where the user gets SHARP themselves (nothing of it ships), and what to pick there: ORT 1.24 can't run fp8, int8 looks wrong. */
+#define SHARP_URL      L"https://huggingface.co/Cool2009/SHARP-onnx/tree/main"
+#define SHARP_HOWTO    L"Its licence doesn't let Screen+ include it. On the download page, open the fp16 folder and download model.onnx and model.onnx.data into one folder (1.3 GB). Then choose model.onnx."
+#define SHARP_WHICH    L"Pick fp16: it looks the same as fp32 at half the size. Low on memory: int4. Not int8 or fp8: they look wrong or don't run."
 BOOL              depth_set_model_file(int i, const wchar_t *path);    /* a user model: remembers its .onnx */
 BOOL              depth_model_has_weights(const wchar_t *onnx);        /* FALSE: a small graph with no weights file beside it */
 void              depth_model_delete(int i);

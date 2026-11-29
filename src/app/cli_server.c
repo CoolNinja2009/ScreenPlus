@@ -1043,6 +1043,11 @@ static void cmd_sharp(Reply *r, const Req *q)
 {
     int i = depth_model_find(L"sharp");
     wchar_t f[SP_MAX_PATH];
+    if (q->argc > 1 && str_ieq(q->argv[1], L"page")) {   /* where to get it (the Bare window's button) */
+        shell_open(SHARP_URL);
+        say(r, L"Opened %ls\n", SHARP_URL);
+        return;
+    }
     if (q->argc > 1) {
         if (!file_exists(q->argv[1]) || !str_ieq(path_ext(q->argv[1]), L".onnx")) {
             say(r, L"No .onnx file there. Give its full path.\n");
@@ -1060,7 +1065,7 @@ static void cmd_sharp(Reply *r, const Req *q)
         app_save_config();
     }
     depth_model_file(i, f, SP_COUNTOF(f));
-    say(r, depth_model_ready(i) ? L"SHARP model: %ls\n" : L"No SHARP model yet: screenplus sharp <file.onnx>\n", f);
+    say(r, depth_model_ready(i) ? L"SHARP model: %ls\n" : L"No SHARP model yet. " SHARP_HOWTO L"\n" SHARP_WHICH L"\nDownload page: " SHARP_URL L"\nThen: screenplus sharp <model.onnx>\n", f);
 }
 
 /* ------------------------------------------------------------------ recordings and Make wallpaper cooler
@@ -1435,7 +1440,7 @@ static void cmd_cool(Reply *r, const Req *q)
             depth_estimate(m, cool_seconds(e), &est);
             if (est.level == 0) { fail(r, L"%ls needs more memory than this PC has.", depth_model(m)->name); return; }
             if (depth_model(m)->user && !depth_model_ready(m)) {
-                fail(r, L"%ls needs your own .onnx file: screenplus sharp <file.onnx>", depth_model(m)->name);
+                fail(r, L"%ls needs your own .onnx file. Get the fp16 folder's model.onnx and model.onnx.data from " SHARP_URL L", then: screenplus sharp <model.onnx>", depth_model(m)->name);
                 return;
             }
             str_copy(g_app.cfg.s.depthModel, SP_COUNTOF(g_app.cfg.s.depthModel), depth_model(m)->key);

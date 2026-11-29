@@ -362,7 +362,10 @@ Renderer details:
   before its 5 s fade-out, 3 s crossfaded into its start, Opus) loops a Web Audio buffer; Volume 0 stops it, and like
   any page it is muted unless Sound is on.
 - SHARP (`k_models` key `sharp`, `user` + `splat`): one picture to ~1.2M 3D Gaussians. Its licence is non-commercial, so
-  nothing of it ships or downloads: never add weights, an export or a download link. The user picks their own ONNX
+  nothing of it ships or downloads: never add weights or an export, and never download it for them. The one link the user
+  chose is `SHARP_URL` (app.h, their own Hugging Face conversion): picking SHARP with no file opens a panel in the Customise card
+  (`g_sharpHelp`, `HK_SHARP_HELP`: `SHARP_HOWTO`/`SHARP_WHICH`, fp16 since ORT 1.24 can't run fp8; Open download page,
+  Choose model.onnx…, Cancel; drawn in Screen+'s style, not a system dialog the user disliked), and the CLI's messages name it. The user picks their own ONNX
   export (Customise's model list or `screenplus sharp <file.onnx>`); the path waits in `depth\models\sharp\path.txt`, or
   any `.onnx` is put in that folder. `keep_user_model` (next job, or link-only at start) then hard-links or copies it
   and the weights its graph names (`weight_files` reads them from the .onnx) into that folder and drops `path.txt`, so it stays if the original goes. Over 2 GB an

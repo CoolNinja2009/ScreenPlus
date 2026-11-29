@@ -55,7 +55,7 @@ static const char k_help[] =
     "  displays               Displays, and saved ones not connected\n"
     "  mode [independent|duplicate|span]\n"
     "  store [search <words> | more | get <n>]   The Store: list, search, download\n"
-    "  sharp [file.onnx]      Your own SHARP model for Make wallpaper cooler (not included)\n"
+    "  sharp [file.onnx|page] Your own SHARP model for Make wallpaper cooler (not included; page: where to get it)\n"
     "\n"
     "Playback\n"
     "  pause | resume | toggle\n"
