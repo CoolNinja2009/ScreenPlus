@@ -44,13 +44,17 @@ SP_BACKDROP=gen build-bare-ui/screenplus-bare-preview --page settings   # a gene
 ## Covered so far
 
 - Library: now showing (pause, sound, restart, show file), display choice, search, type filters, Favourites and
-  collections, sort, apply by click, right-click menu (apply to a display, favourite, show in folder, remove),
-  import a file or a folder, add from a link.
-- Displays: arrangement to scale, display mode, choose a wallpaper for one display.
+  collections, sort, apply by click, right-click menu (apply to a display, favourite, add to a collection, export,
+  use as screensaver, show in folder, remove), import a file, a folder or a dropped file, add from a link.
+- Selection: Ctrl/Cmd-click, Shift-click ranges, drag a box over cards, Ctrl/Cmd+A, Esc, Delete; favourite, add to
+  a collection or remove the lot. Drag cards to reorder in Custom order.
+- Collections (playlists): make, add to, take out of, play as a slideshow, export, delete.
+- Displays: arrangement to scale, display mode, identify, choose a wallpaper for one display or put it back.
 - Customise: live brightness, contrast, saturation, hue and gamma; Reset look.
 - Store: browse with previews, search, more, get with progress.
 - Settings: general, updates (Check now), appearance, animations, accent colour, playback, sound, web wallpapers,
-  slideshow, library, screensaver.
+  slideshow (source, day and night), library, screensaver (on, wallpaper, minutes, lock), app rules,
+  troubleshooting.
 
 Not yet: Customise's author properties, layout, upscaling and recordings; the Language setting and translations
-(Bare's fonts are Latin-only so far); the screensaver page; drag to reorder. Those are in the classic window.
+(Bare's fonts are Latin-only so far); the screensaver preview page. Those are in the classic window.

@@ -11,7 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct Wall { const char *id, *name, *type, *format, *file, *tags; bool fav; } Wall;
+typedef struct Wall { const char *id, *name, *type, *format, *file; char tags[96]; bool fav, gone; } Wall;
 
 static Wall walls[] = {
     { "singularity", "Singularity", "html", "lively", "index.html", "test 3", true },
@@ -47,7 +47,8 @@ static Setting settings[] = {
 typedef struct Preview {
     SpView view;
     SpModel model;
-    JVal *status, *settings, *list, *look, *store, *layout, *upscale, *props, *record, *cool;
+    JVal *status, *settings, *list, *look, *store, *layout, *upscale, *props, *record, *cool, *scr, *rules;
+    int order[64];          /* library order (move) */
     int on_screen;
     bool paused, audio;
     int look_values[5];
@@ -61,11 +62,14 @@ static Setting *setting(const char *key) {
     return NULL;
 }
 
-static void wall_json(StrBuf *b, int i) {
+static void wall_json(StrBuf *b, int i, int copy) {
     const Wall *w = &walls[i];
+    char id[48];
+    if (copy) snprintf(id, sizeof id, "%s-%d", w->id, copy);
+    else snprintf(id, sizeof id, "%s", w->id);
     sb_printf(b, "{\"id\":\"%s\",\"name\":\"%s\",\"type\":\"%s\",\"format\":\"%s\",\"path\":\"C:\\\\Wallpapers\\\\%s\\\\%s\","
                  "\"thumbnail\":\"gen:%d\",\"missing\":false,\"favourite\":%s,\"volume\":100,\"collections\":\"%s\"}",
-              w->id, w->name, w->type, w->format, w->id, w->file, i, w->fav ? "true" : "false", w->tags);
+              id, w->name, w->type, w->format, w->id, w->file, i, w->fav ? "true" : "false", w->tags);
 }
 
 static JVal *parse(StrBuf *b) {
@@ -84,7 +88,7 @@ static void rebuild(Preview *p) {
                   "\"primary\":true,\"state\":\"Playing\",\"covered\":true,"
                   "\"renderer\":\"WebView2 \\u00b7 Lively \\u00b7 audio-reactive \\u00b7 60 fps\",\"wallpaper\":",
               p->paused ? "Paused" : "Idle (desktop covered)", p->paused ? "true" : "false", p->audio ? "true" : "false");
-    wall_json(&b, p->on_screen);
+    wall_json(&b, p->on_screen, 0);
     sb_puts(&b, "}]}");
     p->status = parse(&b);
     b = (StrBuf){ 0 };
@@ -96,23 +100,26 @@ static void rebuild(Preview *p) {
         else if (s->is_num) sb_printf(&b, "\"%s\":%s", s->key, s->value);
         else sb_printf(&b, "\"%s\":\"%s\"", s->key, s->value);
     }
-    sb_puts(&b, "}");
+    sb_printf(&b, ",\"slideshow_from\":\"*\",\"day_wallpaper\":\"koi\",\"night_wallpaper\":\"\",\"day_start\":7,\"night_start\":19}");
     p->settings = parse(&b);
     b = (StrBuf){ 0 };
     sb_puts(&b, "[");
     int n = 0;
     for (int rep = 0; rep < 5; rep++)
-        for (int i = 0; i < WALLS && n < 59; i++, n++) {
+        for (int i = 0; i < WALLS && n < 59; i++) {
+            int k = p->order[i];
+            if (walls[k].gone) continue;
             if (n) sb_puts(&b, ",");
             sb_printf(&b, "{\"number\":%d,\"onScreen\":%s,\"wallpaper\":", n + 1, n == p->on_screen ? "true" : "false");
-            wall_json(&b, i);
+            wall_json(&b, k, rep);
             sb_puts(&b, "}");
+            n++;
         }
     sb_puts(&b, "]");
     p->list = parse(&b);
     b = (StrBuf){ 0 };
     sb_puts(&b, "{\"wallpaper\":");
-    wall_json(&b, p->on_screen % WALLS);
+    wall_json(&b, p->on_screen % WALLS, 0);
     sb_printf(&b, ",\"tint\":\"#FF9F0A\",\"tintStrength\":20,\"tintBrightness\":50,\"brightness\":%d,\"contrast\":%d,\"saturation\":%d,\"hue\":%d,\"gamma\":%d}", p->look_values[0],
               p->look_values[1], p->look_values[2], p->look_values[3], p->look_values[4]);
     p->look = parse(&b);
@@ -158,6 +165,15 @@ static void rebuild(Preview *p) {
     p->model.props = p->props;
     p->model.record = p->record;
     p->model.cool = p->cool;
+    json_free(p->scr); json_free(p->rules);
+    b = (StrBuf){ 0 };
+    sb_puts(&b, "{\"on\":true,\"other\":false,\"minutes\":5,\"lock\":false,\"policy\":false,\"store\":false,\"use\":\"\"}");
+    p->scr = parse(&b);
+    b = (StrBuf){ 0 };
+    sb_puts(&b, "{\"pause\":[\"game.exe\",\"obs64.exe\"],\"mute\":[\"*\"]}");
+    p->rules = parse(&b);
+    p->model.scr = p->scr;
+    p->model.rules = p->rules;
     p->model.record_time = bare_time();
 }
 
@@ -166,6 +182,15 @@ static void say(Preview *p, const char *text, bool failed) {
     p->model.message = p->message;
     p->model.message_time = bare_time();
     p->model.message_failed = failed;
+}
+
+/* "koi" or a copy's "koi-3" */
+static Wall *wall_of(const char *id) {
+    for (int i = 0; i < WALLS; i++) {
+        size_t n = strlen(walls[i].id);
+        if (!strncmp(walls[i].id, id, n) && (!id[n] || id[n] == '-')) return &walls[i];
+    }
+    return NULL;
 }
 
 static void command(void *user, const char *const *a) {
@@ -185,6 +210,45 @@ static void command(void *user, const char *const *a) {
         Setting *s = setting(a[2]);
         if (s) snprintf(s->value, sizeof s->value, "%s", a[3]);
         say(p, "Saved", false);
+    } else if (!strcmp(a[0], "favourite") && a[1] && !strcmp(a[1], "--ids") && a[2]) {
+        int n = 0;
+        for (int k = 3; a[k]; k++, n++) { Wall *w = wall_of(a[k]); if (w) w->fav = !strcmp(a[2], "on"); }
+        snprintf(text, sizeof text, "%s %d", !strcmp(a[2], "on") ? "Added to Favourites:" : "Out of Favourites:", n);
+        say(p, text, false);
+    } else if (!strcmp(a[0], "remove") && a[1] && !strcmp(a[1], "--ids")) {
+        int n = 0;
+        for (int k = 2; a[k]; k++, n++) { Wall *w = wall_of(a[k]); if (w) w->gone = true; }
+        snprintf(text, sizeof text, "Removed %d", n);
+        say(p, text, false);
+    } else if (!strcmp(a[0], "collection") && a[1] && a[2] && (!strcmp(a[1], "add") || !strcmp(a[1], "remove"))) {
+        bool add = !strcmp(a[1], "add");
+        for (int k = 3; a[k]; k++) {
+            Wall *w = wall_of(a[k]);
+            if (!w) continue;
+            char out[96] = "", tag[96];
+            snprintf(tag, sizeof tag, "%s", w->tags);
+            bool had = false;
+            for (char *t = strtok(tag, ";"); t; t = strtok(NULL, ";")) {
+                if (!strcmp(t, a[2])) { had = true; if (!add) continue; }
+                if (*out) strncat(out, ";", sizeof out - strlen(out) - 1);
+                strncat(out, t, sizeof out - strlen(out) - 1);
+            }
+            if (add && !had) { if (*out) strncat(out, ";", sizeof out - strlen(out) - 1); strncat(out, a[2], sizeof out - strlen(out) - 1); }
+            snprintf(w->tags, sizeof w->tags, "%s", out);
+        }
+        say(p, add ? "Added to the collection" : "Taken out of the collection", false);
+    } else if (!strcmp(a[0], "move") && a[1] && a[2]) {
+        Wall *w = wall_of(a[1]);
+        int to = atoi(a[2]) - 1, from = -1;
+        for (int i = 0; i < WALLS; i++) if (w && p->order[i] == (int)(w - walls)) from = i;
+        to %= WALLS;
+        if (from >= 0 && to >= 0) {
+            int v = p->order[from];
+            if (from < to) memmove(&p->order[from], &p->order[from + 1], sizeof(int) * (size_t)(to - from));
+            else memmove(&p->order[to + 1], &p->order[to], sizeof(int) * (size_t)(from - to));
+            p->order[to] = v;
+        }
+        say(p, "Moved", false);
     } else if (!strcmp(a[0], "favourite") && a[1] && a[2]) {
         for (int i = 0; i < WALLS; i++) if (!strcmp(walls[i].id, a[1])) walls[i].fav = !strcmp(a[2], "on");
         say(p, !strcmp(a[2], "on") ? "Added to Favourites" : "Removed from Favourites", false);
@@ -262,12 +326,20 @@ int main(int argc, char **argv) {
     static Preview p;
     static const char *pages[] = { "library", "displays", "customise", "store", "settings" };
     bool light = false;
+    int select_n = 0;
+    for (int i = 0; i < WALLS; i++) p.order[i] = i;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--page") && i + 1 < argc)
             for (int k = 0; k < SP_PAGE_COUNT; k++) if (!strcmp(argv[i + 1], pages[k])) p.view.page = (SpPage)k;
         if (!strcmp(argv[i], "--light")) light = true;
         if (!strcmp(argv[i], "--graphs")) p.view.graphs[0] = p.view.graphs[2] = true, p.view.presets_for = 1;
         if (!strcmp(argv[i], "--sharp")) p.view.sharp_help = true;   /* captures of the SHARP licence panel */
+        /* captures of the library's selection: --select N picks the first N cards, --group, --popover, --confirm */
+        if (!strcmp(argv[i], "--select") && i + 1 < argc) select_n = atoi(argv[i + 1]);
+        if (!strcmp(argv[i], "--group") && i + 1 < argc) p.view.group = atoi(argv[i + 1]);
+        if (!strcmp(argv[i], "--popover") && i + 1 < argc) p.view.popover = atoi(argv[i + 1]);
+        if (!strcmp(argv[i], "--confirm")) p.view.confirm_remove = true;
+        if (!strcmp(argv[i], "--on") && i + 1 < argc && setting(argv[i + 1])) snprintf(setting(argv[i + 1])->value, 32, "on");
     }
     if (light) snprintf(setting("theme")->value, 32, "light");
     if (getenv("SP_POUR")) snprintf(setting("ui_pour")->value, 32, "on");   /* captures of the pour */
@@ -284,6 +356,9 @@ int main(int argc, char **argv) {
                           .min_width = 1020, .min_height = 660))
         return 1;
     rebuild(&p);
+    for (int i = 0; i < select_n && p.list && i < p.list->n; i++)
+        sp_select_set(&p.view, json_str(json_get(json_get(&p.list->kids[i], "wallpaper"), "id"), ""), true);
+    if (p.view.popover == 5) p.view.popover_at = (BareVec2){ 700, 860 };
     const char *bg = getenv("SP_BACKDROP");
     if (bg && !strcmp(bg, "gen")) p.backdrop = generated(7, 1560, 1000, true);
     else if (bg && *bg) p.backdrop = bare_image_load(bg);

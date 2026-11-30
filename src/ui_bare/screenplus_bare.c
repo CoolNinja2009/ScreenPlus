@@ -94,6 +94,35 @@ bool sp_wallpaper_matches(const JVal *item, const char *search, int filter, int 
     return contains(json_str(json_get(w, "name"), ""), search) || contains(json_str(json_get(w, "id"), ""), search);
 }
 
+/* ---- the library selection -------------------------------------------------------- */
+
+void sp_select_clear(SpView *v) { v->sel_n = 0; }
+
+bool sp_selected(const SpView *v, const char *id) {
+    for (int i = 0; i < v->sel_n; i++) if (!strcmp(v->sel[i], id)) return true;
+    return false;
+}
+
+void sp_select_set(SpView *v, const char *id, bool on) {
+    if (!id || !*id) return;
+    for (int i = 0; i < v->sel_n; i++)
+        if (!strcmp(v->sel[i], id)) {
+            if (!on) memmove(v->sel[i], v->sel[i + 1], sizeof v->sel[0] * (size_t)(--v->sel_n - i));
+            return;
+        }
+    if (on && v->sel_n < (int)(sizeof v->sel / sizeof v->sel[0])) snprintf(v->sel[v->sel_n++], sizeof v->sel[0], "%.23s", id);
+}
+
+void sp_select_rect(SpView *v, const BareRect *cards, const char *const *ids, int n, BareVec2 a, BareVec2 b) {
+    float l = fminf(a.x, b.x), r = fmaxf(a.x, b.x), t = fminf(a.y, b.y), btm = fmaxf(a.y, b.y);
+    v->sel_n = 0;
+    for (int i = 0; i < v->sel_before_n; i++) sp_select_set(v, v->sel_before[i], true);
+    for (int i = 0; i < n; i++) {
+        const BareRect *c = &cards[i];
+        if (c->w > 0 && c->x < r && c->x + c->w > l && c->y < btm && c->y + c->h > t) sp_select_set(v, ids[i], true);
+    }
+}
+
 static const char *type_label(const char *type) {
     return !strcmp(type, "html") ? "HTML" : !strcmp(type, "video") ? "Video" : !strcmp(type, "image") ? "Image" : !strcmp(type, "app") ? "App" : type;
 }
@@ -613,6 +642,37 @@ static void hero(SpView *v, const SpModel *m) {
     }
 }
 
+/* Cards' rects (last frame, window coordinates) by list index: the selection rectangle and drag-to-reorder use them. */
+#define SP_MAX_CARDS 2048
+static BareRect card_rects[SP_MAX_CARDS];
+static int card_range_to = -1;     /* a Shift-click on this card (list index): the library selects the range */
+static bool card_pressed;          /* a card took this frame's press (not empty space) */
+
+/* `cmd [sub [arg]] <id>...` in requests of at most 50 ids */
+static void run_ids(const SpModel *m, const char *a0, const char *a1, const char *a2, char ids[][24], int n) {
+    for (int at = 0; at < n; at += 50) {
+        const char *argv[60];
+        int k = 0;
+        argv[k++] = a0;
+        if (a1) argv[k++] = a1;
+        if (a2) argv[k++] = a2;
+        for (int i = at; i < n && i < at + 50; i++) argv[k++] = ids[i];
+        argv[k] = NULL;
+        run_n(m, argv);
+    }
+}
+
+static const JVal *item_by_id(const SpModel *m, const char *id) {
+    const JVal *list = m->list;
+    for (int i = 0; list && list->t == J_ARR && i < list->n; i++)
+        if (!strcmp(json_str(json_get(json_get(&list->kids[i], "wallpaper"), "id"), ""), id)) return &list->kids[i];
+    return NULL;
+}
+
+static bool can_reorder(const SpView *v, const SpModel *m) {
+    return !strcmp(sp_setting(m, "library_sort", "custom"), "custom") && !v->search[0] && !v->filter && !v->group;
+}
+
 static void wallpaper_card(SpView *v, const SpModel *m, const JVal *item, int index, float width) {
     const JVal *w = json_get(item, "wallpaper");
     const char *id = json_str(json_get(w, "id"), "");
@@ -620,16 +680,35 @@ static void wallpaper_card(SpView *v, const SpModel *m, const JVal *item, int in
     bool on = json_bool(json_get(item, "onScreen"), 0);
     bool fav = json_bool(json_get(w, "favourite"), 0);
     bool missing = json_bool(json_get(w, "missing"), 0);
+    bool picked = sp_selected(v, id);
+    bool dragged = v->drag_card == index + 1 && v->drag_moved;
+    BareVec2 mouse = bare_mouse();
     BareId cid = IDI("card", (uint32_t)index * 8u);
+    BareColor edge = picked ? sp.accent : on ? sp_mix(sp.accent, BARE_WHITE, 0.15f) : sp.hair;
     bare_column(.id = cid, .width = width, .radius = 28, .padding = 10, .gap = 4, .shrink = BARE_ZERO,
-                .glass = sp_glass_card(), .border = on ? 2.0f : 1.0f,
-                .border_color = on ? sp_mix(sp.accent, BARE_WHITE, 0.15f) : sp.hair,
-                .shadow = on ? (BareShadow){ 0, 0, 26, 0, sp_alpha(sp.accent, 120) }
+                .glass = sp_glass_card(), .border = picked ? 3.0f : on ? 2.0f : 1.0f, .border_color = edge,
+                .color = picked ? sp_alpha(sp.accent, 40) : BARE_RGBA(0, 0, 0, 0),
+                .shadow = dragged ? (BareShadow){ 0, 24, 50, 0, BARE_RGBA(0, 0, 0, 120) }
+                          : on || picked ? (BareShadow){ 0, 0, 26, 0, sp_alpha(sp.accent, picked ? 90 : 120) }
                              : (BareShadow){ 0, 8, 24, 0, BARE_RGBA(0, 0, 0, sp.dark ? 55 : 22) },
+                .offset = dragged ? (BareVec2){ mouse.x - v->drag_from.x, mouse.y - v->drag_from.y } : (BareVec2){ 0, 0 },
+                .opacity = dragged ? 0.85f : 1.0f,
                 .hover = { .scale = 1.0f + 0.025f * sp.motion, .offset = { 0, -3 * sp.motion } },
                 .press = { .scale = 1.0f - 0.02f * sp.motion },
-                .cursor = BARE_CURSOR_HAND, .focusable = true, .animate = sp_spring()) {
+                .cursor = BARE_CURSOR_HAND, .focusable = true, .animate = dragged ? BARE_INSTANT : sp_spring()) {
         BareState st = bare_this();
+        if (index < SP_MAX_CARDS) card_rects[index] = st.rect;
+        if (st.pressed) card_pressed = true;
+        /* a held card that moves goes to a new place (custom order, nothing filtered) */
+        if (st.pressed && !v->drag_card && can_reorder(v, m)) {
+            v->drag_card = index + 1;
+            v->drag_from = mouse;
+            v->drag_moved = false;
+        }
+        if (v->drag_card == index + 1 && st.pressed && !v->drag_moved &&
+            fabsf(mouse.x - v->drag_from.x) + fabsf(mouse.y - v->drag_from.y) > 10)
+            v->drag_moved = true;
+        if (dragged) bare_wake_in(0.0f);
         float ph = (width - 20) * 9.0f / 16.0f;
         bare_stack(.width = BARE_GROW, .height = ph, .radius = 20, .clip = true) {
             BareImage pic = on_screen(st.rect) ? wallpaper_picture(m, w, false) : 0;
@@ -645,6 +724,17 @@ static void wallpaper_card(SpView *v, const SpModel *m, const JVal *item, int in
                 if (glyph) sp_icon(glyph, 13, BARE_WHITE);
                 else bare_text("{ }", .size = 13, .weight = BARE_SEMIBOLD, .color = BARE_WHITE, .nowrap = true);
                 bare_text(type_label(type), .size = 14, .weight = BARE_MEDIUM, .color = BARE_WHITE, .nowrap = true);
+            }
+            /* picked: a tick top left; while anything is picked, every card offers the circle on hover */
+            if (picked || (v->sel_n && st.hovered)) {
+                bare_stack(.id = cid + 5, .position = BARE_ABSOLUTE, .anchor = BARE_TOP_LEFT, .x = 12, .y = 12,
+                           .width = 30, .height = 30, .radius = 15, .align = BARE_CENTER, .justify = BARE_CENTER,
+                           .glass = picked ? sp_glass_accent() : (BareGlass){ .refraction = 0.9f, .depth = 10, .blur = 6,
+                                                                               .tint = BARE_RGBA(10, 16, 18, 110) },
+                           .border = 1.5f, .border_color = BARE_RGBA(255, 255, 255, 170), .passthrough = true,
+                           .animate = sp_spring()) {
+                    if (picked) sp_icon(SPI_CHECK, 13, sp.on_accent);
+                }
             }
             if (on)
                 bare_stack(.id = cid + 2, .position = BARE_ABSOLUTE, .anchor = BARE_TOP_RIGHT, .x = -12, .y = 12,
@@ -689,8 +779,8 @@ static void wallpaper_card(SpView *v, const SpModel *m, const JVal *item, int in
             } else {
                 BareState ns = bare_text(name, .size = 19, .weight = BARE_SEMIBOLD, .color = sp.ink, .nowrap = true,
                                          .ellipsis = true);
-                if (ns.clicked) {   /* rename, not apply */
-                    v->renaming = index + 1;
+                if (ns.clicked && !v->sel_n && !bare_key_down(BARE_KEY_SHIFT) && !bare_key_down(BARE_KEY_SHORTCUT)) {
+                    v->renaming = index + 1;   /* the name: rename, not apply */
                     v->rename_frames = 0;
                     snprintf(v->rename, sizeof v->rename, "%s", name);
                     st.clicked = false;
@@ -700,17 +790,90 @@ static void wallpaper_card(SpView *v, const SpModel *m, const JVal *item, int in
             snprintf(sub, sizeof sub, "%s  \xC2\xB7  %s", type_label(type), file_name(json_str(json_get(w, "path"), "")));
             bare_text(sub, .size = 14.5f, .color = sp.dim, .nowrap = true, .ellipsis = true);
         }
-        if (st.clicked && !missing) {
-            char display[16];
-            snprintf(display, sizeof display, "%d", v->target_display);
-            if (v->target_display) RUN(m, "apply", id, "--display", display);
-            else RUN(m, "apply", id);
+        if (st.clicked && v->drag_moved) st.clicked = false;   /* the end of a drag, not a click */
+        if (st.clicked) {
+            bool shift = bare_key_down(BARE_KEY_SHIFT), mod = bare_key_down(BARE_KEY_SHORTCUT);
+            if (mod) {                                     /* Ctrl/Cmd: add or take out */
+                sp_select_set(v, id, !picked);
+                v->sel_anchor = index;
+            } else if (shift) {                            /* Shift: the range from the last one picked */
+                card_range_to = index;
+            } else if (v->sel_n) {                         /* while picking, a plain click picks too */
+                sp_select_set(v, id, !picked);
+                v->sel_anchor = index;
+            } else if (!missing) {
+                char display[16];
+                snprintf(display, sizeof display, "%d", v->target_display);
+                if (v->target_display) RUN(m, "apply", id, "--display", display);
+                else RUN(m, "apply", id);
+                v->sel_anchor = index;
+            }
         }
         if (st.right_clicked) {
             v->popover = 3;
             v->menu_card = index;
             v->popover_at = bare_mouse();
         }
+    }
+}
+
+/* Under the filters for a collection or Favourites: play it as a slideshow, export it, delete it. */
+static void collection_bar(SpView *v, const SpModel *m, const char *coll) {
+    bare_row(.width = BARE_GROW, .height = 54, .gap = 12, .align = BARE_CENTER, .shrink = BARE_ZERO) {
+        sp_icon(coll ? SPI_LAYERS : SPI_STAR, 17, sp.dim);
+        sp_label(coll ? coll : "Favourites", 18, sp.ink, BARE_SEMIBOLD);
+        bare_box(.width = BARE_GROW);
+        if (sp_button(ID("coll.play"), SPI_PLAY, "Play as slideshow", SP_BTN_PRIMARY).clicked)
+            RUN(m, "collection", "play", coll ? coll : "favourites");
+        if (coll) {
+            if (sp_button(ID("coll.export"), SPI_DOWNLOAD, "Export", SP_BTN_GLASS).clicked) {
+                char name[80];
+                snprintf(name, sizeof name, "%s.spp", coll);
+                bare_file_dialog(ID("dlg.spp"), BARE_FILE_SAVE, "Screen+ collection:spp", name);
+            }
+            if (sp_button(ID("coll.delete"), SPI_DELETE, "Delete", SP_BTN_GLASS).clicked) {
+                /* the wallpapers stay; only the collection goes */
+                static char ids[SP_MAX_CARDS][24];
+                int n = 0;
+                const JVal *list = m->list;
+                for (int i = 0; list && list->t == J_ARR && i < list->n && n < SP_MAX_CARDS; i++) {
+                    const JVal *w = json_get(&list->kids[i], "wallpaper");
+                    if (tag_has(json_str(json_get(w, "collections"), ""), coll))
+                        snprintf(ids[n++], 24, "%s", json_str(json_get(w, "id"), ""));
+                }
+                run_ids(m, "collection", "remove", coll, ids, n);
+                v->group = 0;
+            }
+        }
+    }
+}
+
+/* Under the page while anything is picked: what to do with them. */
+static void selection_bar(SpView *v, const SpModel *m, int visible_n, char vis[][24]) {
+    bare_row(.id = ID("sel.bar"), .width = BARE_GROW, .height = 72, .pad = { 0, 14, 0, 22 }, .gap = 10,
+             .align = BARE_CENTER, .radius = 36, .glass = sp_glass_panel(), .border = 1, .border_color = sp.hair,
+             .shrink = BARE_ZERO, .shadow = { 0, 14, 40, 0, BARE_RGBA(0, 0, 0, 90) }) {
+        char t[48];
+        snprintf(t, sizeof t, "%d selected", v->sel_n);
+        sp_label(t, 18, sp.ink, BARE_SEMIBOLD);
+        bare_box(.width = BARE_GROW);
+        bool all_fav = true;
+        for (int i = 0; i < v->sel_n; i++)
+            all_fav &= json_bool(json_get(json_get(item_by_id(m, v->sel[i]), "wallpaper"), "favourite"), 0);
+        if (sp_button(ID("sel.fav"), all_fav ? SPI_STAR_LINE : SPI_STAR, all_fav ? "Unfavourite" : "Favourite",
+                      SP_BTN_GLASS).clicked)
+            run_ids(m, "favourite", "--ids", all_fav ? "off" : "on", v->sel, v->sel_n);
+        BareState cs = sp_button(ID("sel.coll"), SPI_LAYERS, "Add to collection", SP_BTN_GLASS);
+        if (cs.clicked) {
+            v->popover = v->popover == 5 ? 0 : 5;
+            v->coll_for_menu = false;
+            v->new_coll[0] = 0;
+            v->popover_at = (BareVec2){ cs.rect.x, cs.rect.y };
+        }
+        if (sp_button(ID("sel.remove"), SPI_DELETE, "Remove", SP_BTN_GLASS).clicked) v->confirm_remove = true;
+        if (visible_n > v->sel_n && sp_button(ID("sel.all"), SPI_CHECK, "Select all", SP_BTN_PLAIN).clicked)
+            for (int i = 0; i < visible_n; i++) sp_select_set(v, vis[i], true);
+        if (sp_button(ID("sel.clear"), SPI_CLOSE, NULL, SP_BTN_ICON).clicked) sp_select_clear(v);
     }
 }
 
@@ -723,27 +886,53 @@ static void library(SpView *v, const SpModel *m) {
         page_title("Library", count);
         bare_box(.width = BARE_GROW);
         search_field(ID("lib.search"), v->search, sizeof v->search, "Search wallpapers", 340);
-        if (sp_button(ID("lib.link"), SPI_LINK, NULL, SP_BTN_ICON).clicked) v->popover = v->popover == 1 ? 0 : 1;
+        if (!json_get(m->settings, "url_import") || setting_on(m, "url_import"))
+            if (sp_button(ID("lib.link"), SPI_LINK, NULL, SP_BTN_ICON).clicked) v->popover = v->popover == 1 ? 0 : 1;
         if (sp_button(ID("lib.folder"), SPI_FOLDER, NULL, SP_BTN_ICON).clicked)
             bare_file_dialog(ID("dlg.folder"), BARE_FILE_FOLDER, NULL, NULL);
         if (sp_button(ID("lib.import"), SPI_ADD, "Import", SP_BTN_PRIMARY).clicked)
             bare_file_dialog(ID("dlg.import"), BARE_FILE_OPEN,
-                             "Wallpapers:mp4;webm;mkv;mov;avi;gif;jpg;jpeg;png;bmp;webp;html;htm;zip;pptx", NULL);
+                             "Wallpapers:mp4;webm;mkv;mov;avi;gif;jpg;jpeg;png;bmp;webp;html;htm;zip;pptx;spf;spp;exe", NULL);
     }
     const char *f = bare_file_chosen(ID("dlg.import"));
     if (f && *f) RUN(m, "import", f);
     f = bare_file_chosen(ID("dlg.folder"));
     if (f && *f) RUN(m, "import", f);
 
-    bare_column(.width = BARE_GROW, .height = BARE_GROW, .gap = 18, .scroll = BARE_SCROLL_Y, .pad = { 4, 6, 24, 6 }) {
+    char names[16][64];
+    int nc = collections(m, names, 14);
+    const char *coll = v->group >= 2 && v->group - 2 < nc ? names[v->group - 2] : NULL;
+    if (v->group >= 2 && !coll) v->group = 0;
+    f = bare_file_chosen(ID("dlg.spp"));
+    if (f && *f && coll) {
+        char what[96];
+        snprintf(what, sizeof what, "collection:%s", coll);
+        RUN(m, "export", what, f);
+    }
+    /* the cards shown, in order: Shift ranges, Select all and the rectangle go by them */
+    static char vis[SP_MAX_CARDS][24];
+    static int vis_index[SP_MAX_CARDS];
+    int shown = 0;
+    for (int i = 0; i < total && shown < SP_MAX_CARDS; i++)
+        if (sp_wallpaper_matches(&list->kids[i], v->search, v->filter, v->group, coll)) {
+            snprintf(vis[shown], 24, "%s", json_str(json_get(json_get(&list->kids[i], "wallpaper"), "id"), ""));
+            vis_index[shown++] = i;
+        }
+    /* the selection holds only what is shown (a search or filter lets the rest go) */
+    if (m->list)
+        for (int i = v->sel_n - 1; i >= 0; i--) {
+            bool there = false;
+            for (int k = 0; k < shown && !there; k++) there = !strcmp(vis[k], v->sel[i]);
+            if (!there) sp_select_set(v, v->sel[i], false);
+        }
+
+    card_pressed = false;
+    BareState area = { 0 };
+    bare_column(.id = ID("lib.scroll"), .width = BARE_GROW, .height = BARE_GROW, .gap = 18, .scroll = BARE_SCROLL_Y,
+                .pad = { 4, 6, 24, 6 }) {
+        area = bare_this();
         hero(v, m);
         /* filters */
-        char names[16][64];
-        int nc = collections(m, names, 14);
-        int shown = 0;
-        const char *coll = v->group >= 2 && v->group - 2 < nc ? names[v->group - 2] : NULL;
-        if (v->group >= 2 && !coll) v->group = 0;
-        for (int i = 0; i < total; i++) shown += sp_wallpaper_matches(&list->kids[i], v->search, v->filter, v->group, coll);
         bare_row(.width = BARE_GROW, .height = 56, .gap = 18, .align = BARE_CENTER, .shrink = BARE_ZERO) {
             static const char *types[] = { "All", "Images", "Videos", "HTML" };
             int c = sp_choices(ID("lib.types"), types, 4, v->filter, false, 46);
@@ -767,19 +956,16 @@ static void library(SpView *v, const SpModel *m) {
             snprintf(of, sizeof of, "%d of %d", shown, total);
             sp_label(of, 16, sp.dim, BARE_REGULAR);
         }
-        /* the cards, three or four to a row */
+        if (v->group >= 1) collection_bar(v, m, coll);
+        /* the cards, three or four to a row; a drag over the space between them picks */
         BareVec2 win = bare_window_size();
         float avail = win.x - 272 - 18 * 3 - 30 * 2 - 12;
         int cols = avail > 1500 ? 4 : avail > 820 ? 3 : avail > 520 ? 2 : 1;
         float cw = (avail - (cols - 1) * 20) / cols;
-        int i = 0;
-        while (i < total) {
-            bare_row(.id = IDI("lib.row", i), .width = BARE_GROW, .gap = 20, .shrink = BARE_ZERO) {
-                for (int c = 0; c < cols && i < total; i++) {
-                    if (!sp_wallpaper_matches(&list->kids[i], v->search, v->filter, v->group, coll)) continue;
-                    wallpaper_card(v, m, &list->kids[i], i, cw);
-                    c++;
-                }
+        for (int k = 0; k < shown;) {
+            bare_row(.id = IDI("lib.row", k), .width = BARE_GROW, .gap = 20, .shrink = BARE_ZERO) {
+                for (int c = 0; c < cols && k < shown; c++, k++)
+                    wallpaper_card(v, m, &list->kids[vis_index[k]], vis_index[k], cw);
             }
         }
         if (!shown)
@@ -788,7 +974,96 @@ static void library(SpView *v, const SpModel *m) {
                 sp_label(total ? "No wallpapers match" : "Your library is empty: Import a video, picture or web page",
                          18, sp.dim, BARE_REGULAR);
             }
+        else
+            bare_box(.width = BARE_GROW, .height = 80, .shrink = BARE_ZERO);   /* room to start a rectangle below */
     }
+    BareVec2 mouse = bare_mouse();
+
+    /* Shift-click: everything shown between the anchor and that card */
+    if (card_range_to >= 0) {
+        int a = -1, b = -1;
+        for (int k = 0; k < shown; k++) {
+            if (vis_index[k] == v->sel_anchor) a = k;
+            if (vis_index[k] == card_range_to) b = k;
+        }
+        if (a < 0) a = b;
+        for (int k = a < b ? a : b; b >= 0 && k <= (a < b ? b : a); k++) sp_select_set(v, vis[k], true);
+        card_range_to = -1;
+    }
+
+    /* Drag to reorder: let go over another card and it takes that place. */
+    if (v->drag_card && !card_pressed) {
+        int from = v->drag_card - 1;
+        if (v->drag_moved && from < total) {
+            for (int k = 0; k < shown; k++) {
+                int i = vis_index[k];
+                BareRect r = i < SP_MAX_CARDS ? card_rects[i] : (BareRect){ 0 };
+                if (i != from && r.w > 0 && mouse.x >= r.x && mouse.x < r.x + r.w && mouse.y >= r.y && mouse.y < r.y + r.h) {
+                    char place[16];
+                    snprintf(place, sizeof place, "%d", i + 1);
+                    RUN(m, "move", json_str(json_get(json_get(&list->kids[from], "wallpaper"), "id"), ""), place);
+                    break;
+                }
+            }
+        }
+        v->drag_card = 0;
+        v->drag_moved = false;
+    }
+
+    /* The selection rectangle: a press on empty space among the cards, dragged. Ctrl/Shift keep what was picked. */
+    static bool was_down;
+    bool down = area.pressed;
+    float scroll = area.scroll.y;
+    if (down && !was_down && !card_pressed && !v->mq_on && shown) {
+        BareRect g = area.rect, first = card_rects[vis_index[0] < SP_MAX_CARDS ? vis_index[0] : 0];
+        if (first.w > 0 && mouse.y >= first.y - 10 && mouse.x > g.x && mouse.x < g.x + g.w) {
+            v->mq_on = true;
+            v->mq_moved = false;
+            v->mq_from = (BareVec2){ mouse.x, mouse.y + scroll };   /* content coordinates: it scrolls with the cards */
+            bool keep = bare_key_down(BARE_KEY_SHORTCUT) || bare_key_down(BARE_KEY_SHIFT);
+            v->sel_before_n = 0;
+            for (int i = 0; keep && i < v->sel_n; i++) snprintf(v->sel_before[v->sel_before_n++], 24, "%s", v->sel[i]);
+        }
+    }
+    if (v->mq_on) {
+        v->mq_scroll = scroll;
+        BareVec2 from = { v->mq_from.x, v->mq_from.y - scroll };
+        v->mq_to = mouse;
+        if (down) {
+            if (!v->mq_moved && fabsf(mouse.x - from.x) + fabsf(mouse.y - from.y) > 6) v->mq_moved = true;
+            if (v->mq_moved) {
+                static BareRect rects[SP_MAX_CARDS];
+                static const char *ids[SP_MAX_CARDS];
+                for (int k = 0; k < shown; k++) {
+                    rects[k] = vis_index[k] < SP_MAX_CARDS ? card_rects[vis_index[k]] : (BareRect){ 0 };
+                    ids[k] = vis[k];
+                }
+                sp_select_rect(v, rects, ids, shown, from, mouse);
+                bare_wake_in(0.0f);
+            }
+        } else {
+            if (!v->mq_moved && !v->sel_before_n) sp_select_clear(v);   /* a click on empty space lets go */
+            v->mq_on = false;
+        }
+    }
+    was_down = down;
+
+    /* keys: Escape lets go, Ctrl/Cmd+A picks everything shown, Delete removes (asks first) */
+    if (bare_key_pressed(BARE_KEY_ESCAPE) && v->sel_n && !v->popover && !v->confirm_remove) sp_select_clear(v);
+    if (bare_key_down(BARE_KEY_SHORTCUT) && bare_key_pressed(BARE_KEY_A) && !v->renaming && !v->popover)
+        for (int k = 0; k < shown; k++) sp_select_set(v, vis[k], true);
+    if (bare_key_pressed(BARE_KEY_DELETE) && v->sel_n && !v->renaming && !v->popover) v->confirm_remove = true;
+
+    if (v->sel_n) selection_bar(v, m, shown, vis);
+}
+
+/* The selection rectangle, over everything (window coordinates). */
+static void marquee(const SpView *v) {
+    if (!v->mq_on || !v->mq_moved || v->page != SP_LIBRARY) return;
+    float ax = v->mq_from.x, ay = v->mq_from.y - v->mq_scroll, bx = v->mq_to.x, by = v->mq_to.y;
+    bare_box(.position = BARE_ABSOLUTE, .x = fminf(ax, bx), .y = fminf(ay, by), .width = fabsf(bx - ax),
+             .height = fabsf(by - ay), .radius = 8, .color = sp_alpha(sp.accent, 40), .border = 1.5f,
+             .border_color = sp_alpha(sp.accent, 220), .passthrough = true, .animate = BARE_INSTANT);
 }
 
 /* ---- Displays ------------------------------------------------------------------- */
@@ -801,6 +1076,7 @@ static void displays(SpView *v, const SpModel *m) {
     bare_row(.width = BARE_GROW, .height = 84, .align = BARE_CENTER, .gap = 14, .shrink = BARE_ZERO) {
         page_title("Displays", sub);
         bare_box(.width = BARE_GROW);
+        if (n && sp_button(ID("disp.identify"), SPI_INFO, "Identify", SP_BTN_GLASS).clicked) RUN(m, "displays", "identify");
         static const char *modes[] = { "Independent", "Duplicate", "Span" };
         static const char *keys[] = { "independent", "duplicate", "span" };
         const char *mode = sp_setting(m, "display_mode", "independent");
@@ -867,6 +1143,13 @@ static void displays(SpView *v, const SpModel *m) {
                                  (int)json_num(json_get(d, "hz"), 0), json_str(json_get(d, "state"), ""));
                         sp_label(spec, 15, sp.dim, BARE_REGULAR);
                         sp_label(w ? json_str(json_get(w, "name"), "") : "No wallpaper", 17, sp.ink, BARE_REGULAR);
+                    }
+                    /* its own wallpaper (independent mode): back to the one for every display */
+                    if (json_bool(json_get(d, "own"), 0) && !strcmp(sp_setting(m, "display_mode", "independent"), "independent")) {
+                        char num[8];
+                        snprintf(num, sizeof num, "%d", index);
+                        if (sp_button(IDI("disp.default", i), SPI_UNDO, "Use default", SP_BTN_PLAIN).clicked)
+                            RUN(m, "apply", "--default", "--display", num);
                     }
                     if (sp_button(IDI("disp.choose", i), SPI_LIBRARY, "Choose wallpaper", SP_BTN_GLASS).clicked) {
                         v->target_display = index;
@@ -1360,7 +1643,7 @@ static void track_graph(SpView *v, const SpModel *m, int sec, int ti, const JVal
         if (colour) {
             for (int i = 0; i < n; i++) rgba4(gp.v + i * 4, hex_color(json_str(&vals->kids[i], "#000000")), 1);
         } else if (drawn) {
-            memcpy(gp.v, v->draw_vals, sizeof(float) * (size_t)n);
+            for (int i = 0; i < n; i++) gp.v[i] = v->draw_vals[i];
         } else {
             for (int i = 0; i < n; i++) gp.v[i] = (float)json_num(&vals->kids[i], 0);
         }
@@ -2296,7 +2579,7 @@ static void store_page(SpView *v, const SpModel *m) {
 /* ---- Settings ------------------------------------------------------------------------------ */
 
 typedef struct SettingRow { const char *section, *key, *title, *icon; int kind; const char *opts; } SettingRow;
-enum { K_TOGGLE, K_CHOICE, K_NUMBER };
+enum { K_TOGGLE, K_CHOICE, K_NUMBER, K_SOURCE, K_PICK, K_SCR_ON, K_SCR_USE, K_SCR_MIN, K_SCR_LOCK, K_RULES, K_ACTION };
 
 static const SettingRow rows[] = {
 #ifdef _WIN32
@@ -2322,16 +2605,41 @@ static const SettingRow rows[] = {
     { "Slideshow", "slideshow", "Change the wallpaper by itself", SPI_SLIDES, K_TOGGLE, NULL },
     { "Slideshow", "slideshow_minutes", "Minutes between changes", SPI_CLOCK, K_NUMBER, "1 120" },
     { "Slideshow", "shuffle", "Shuffle", SPI_SHUFFLE, K_TOGGLE, NULL },
+    { "Slideshow", "slideshow_from", "Wallpapers", SPI_LAYERS, K_SOURCE, NULL },
     { "Slideshow", "schedule", "Day and night wallpapers", SPI_CLOCK, K_TOGGLE, NULL },
+    { "Slideshow", "day_wallpaper", "Day wallpaper", SPI_PICTURE, K_PICK, "day" },
+    { "Slideshow", "day_start", "Day from (hour)", SPI_CLOCK, K_NUMBER, "0 23" },
+    { "Slideshow", "night_wallpaper", "Night wallpaper", SPI_PICTURE, K_PICK, "night" },
+    { "Slideshow", "night_start", "Night from (hour)", SPI_CLOCK, K_NUMBER, "0 23" },
     { "Library", "lively_auto_import", "Add new Lively packages at launch", SPI_FOLDER, K_TOGGLE, NULL },
     { "Library", "url_import", "Import from web links", SPI_LINK, K_TOGGLE, NULL },
     { "Library", "interactive_images", "Pictures follow the mouse (depth)", SPI_MOUSE, K_TOGGLE, NULL },
 #ifdef _WIN32
+    { "Screensaver", "scr_on", "Use Screen+ as the screensaver", SPI_TILES, K_SCR_ON, NULL },
+    { "Screensaver", "scr_use", "Screensaver wallpaper", SPI_PICTURE, K_SCR_USE, NULL },
+    { "Screensaver", "scr_minutes", "Start after (minutes)", SPI_CLOCK, K_SCR_MIN, NULL },
+    { "Screensaver", "scr_lock", "Show the sign-in screen on resume", SPI_LOCK, K_SCR_LOCK, NULL },
     { "Screensaver", "screensaver_audio", "Screensaver sound", SPI_VOLUME, K_TOGGLE, NULL },
     { "Screensaver", "screensaver_displays", "Screensaver displays", SPI_DISPLAY, K_CHOICE, "all|span|primary" },
     { "Screensaver", "screensaver_exit_on_mouse", "A mouse move ends the screensaver", SPI_MOUSE, K_TOGGLE, NULL },
 #endif
+    { "App rules", "rules_pause", "Pause while these apps are in front", SPI_PAUSE, K_RULES, "pause" },
+    { "App rules", "rules_mute", "Mute while these apps use the microphone", SPI_MUTE, K_RULES, "mute" },
+    { "Troubleshooting", "act_restart", "Renderer", SPI_REFRESH, K_ACTION, "restart" },
+    { "Troubleshooting", "act_logs", "Logs and data", SPI_FOLDER, K_ACTION, "logs" },
 };
+
+/* Rows that aren't settings keys show when their data is there: the screensaver's state (Windows, not the Store
+ * copy), the rules, the data folder. */
+static bool row_listed(const SpModel *m, const SettingRow *r) {
+    switch (r->kind) {
+    case K_SCR_ON: case K_SCR_USE: case K_SCR_MIN: case K_SCR_LOCK:
+        return m->scr && !json_bool(json_get(m->scr, "store"), 0);
+    case K_RULES: return m->rules != NULL;
+    case K_ACTION: return strcmp(r->opts, "logs") || m->data_dir;
+    default: return setting_listed(m, r->key);
+    }
+}
 
 static bool want(const char *search, const char *title, const char *section) {
     return !search[0] || contains(title, search) || contains(section, search);
@@ -2346,8 +2654,103 @@ static void choice_row(const SpModel *m, BareId id, const char *key, const char 
     if (c >= 0 && c != sel) RUN(m, "settings", "set", key, values[c]);
 }
 
+/* A library wallpaper's name by id ("" when it's gone). */
+static const char *wallpaper_name(const SpModel *m, const char *id) {
+    const JVal *list = m->list;
+    for (int i = 0; id && *id && list && list->t == J_ARR && i < list->n; i++) {
+        const JVal *w = json_get(&list->kids[i], "wallpaper");
+        if (!strcmp(json_str(json_get(w, "id"), ""), id)) return json_str(json_get(w, "name"), "");
+    }
+    return "";
+}
+
+/* An app rule list: each app as a chip (click to take it out), then a field to add one. */
+static void rules_control(const SpModel *m, const SettingRow *r, int i) {
+    static char add[2][64];
+    char *buf = add[!strcmp(r->opts, "mute")];
+    const JVal *list = json_get(m->rules, r->opts);
+    bare_row(.gap = 8, .align = BARE_CENTER) {
+        for (int k = 0; list && list->t == J_ARR && k < list->n && k < 8; k++) {
+            const char *app = json_str(&list->kids[k], "");
+            if (sp_chip(IDI("rule.chip", i * 16 + k), SPI_CLOSE, app, false, (BareColor){ 0 }).clicked)
+                RUN(m, "rules", r->opts, "remove", app);
+        }
+        static const BareBox field = { .color = { 255, 255, 255, 0 }, .border = BARE_ZERO, .height = 24,
+                                       .pad = { 1, 4, 1, 0 } };
+        bool go = false;
+        bare_row(.width = 190, .height = 44, .radius = 22, .pad = { 0, 12, 0, 14 }, .align = BARE_CENTER,
+                 .glass = sp_glass_control(), .border = 1, .border_color = sp.hair) {
+            BareState s = bare_input(buf, 64, .id = IDI("rule.in", i), .style = &field, .width = BARE_GROW,
+                                     .placeholder = !strcmp(r->opts, "mute") ? "app.exe or *" : "app.exe", .size = 15,
+                                     .color = sp.ink, .caret = sp.accent);
+            go = s.submitted;
+        }
+        go |= sp_button(IDI("rule.add", i), SPI_ADD, NULL, SP_BTN_ICON).clicked;
+        if (go && buf[0]) { RUN(m, "rules", r->opts, "add", buf); buf[0] = 0; }
+    }
+}
+
 static void setting_control(const SpModel *m, const SettingRow *r, int i) {
-    if (r->kind == K_TOGGLE) {
+    if (r->kind == K_RULES) {
+        rules_control(m, r, i);
+    } else if (r->kind == K_ACTION) {
+        if (!strcmp(r->opts, "restart")) {
+            if (sp_button(IDI("act.btn", i), SPI_REFRESH, "Restart renderer", SP_BTN_GLASS).clicked) RUN(m, "restart");
+        } else if (m->data_dir) {
+            char logs[1100];
+            snprintf(logs, sizeof logs, "%s%clogs%cscreenplus.log", m->data_dir, SP_SLASH, SP_SLASH);
+            if (sp_button(IDI("act.logs", i), SPI_OPEN, "Open logs", SP_BTN_GLASS).clicked && m->open_path)
+                m->open_path(m->user, logs);
+            char cfg[1100];
+            snprintf(cfg, sizeof cfg, "%s%cconfig.ini", m->data_dir, SP_SLASH);
+            if (sp_button(IDI("act.data", i), SPI_FOLDER, "Open data folder", SP_BTN_GLASS).clicked && m->open_path)
+                m->open_path(m->user, cfg);
+        }
+    } else if (r->kind == K_SCR_ON) {
+        bool on = json_bool(json_get(m->scr, "on"), 0);
+        if (json_bool(json_get(m->scr, "policy"), 0)) sp_label("Managed by your organisation", 15, sp.dim, BARE_REGULAR);
+        else if (!on && json_bool(json_get(m->scr, "other"), 0)) sp_label("Another screensaver is in use", 15, sp.dim, BARE_REGULAR);
+        if (sp_button(IDI("scr.preview", i), SPI_PLAY, "Preview", SP_BTN_GLASS).clicked) RUN(m, "screensaver", "preview");
+        if (sp_toggle(IDI("set.tog", i), on)) RUN(m, "screensaver", on ? "off" : "on");
+    } else if (r->kind == K_SCR_USE) {
+        const char *use = json_str(json_get(m->scr, "use"), "");
+        const char *name = wallpaper_name(m, use);
+        sp_label(*name ? name : "Same as the desktop", 16, sp.dim, BARE_MEDIUM);
+        const char *id = json_str(json_get(active_wallpaper(m, 0), "id"), "");
+        if (*id && strcmp(id, use) && sp_button(IDI("scr.cur", i), SPI_PICTURE, "Use current", SP_BTN_GLASS).clicked)
+            RUN(m, "screensaver", "use", id);
+        if (*use && sp_button(IDI("scr.desk", i), SPI_DISPLAY, "Desktop's", SP_BTN_GLASS).clicked)
+            RUN(m, "screensaver", "use", "desktop");
+    } else if (r->kind == K_SCR_MIN) {
+        static const char *labels[] = { "1", "5", "10", "15", "30", "60" };
+        int cur = (int)json_num(json_get(m->scr, "minutes"), 0), sel = -1;
+        for (int k = 0; k < 6; k++) if (atoi(labels[k]) == cur) sel = k;
+        int c = sp_choices(IDI("scr.min", i), labels, 6, sel, true, 46);
+        if (c >= 0 && c != sel) RUN(m, "screensaver", "timeout", labels[c]);
+    } else if (r->kind == K_SCR_LOCK) {
+        bool on = json_bool(json_get(m->scr, "lock"), 0);
+        if (sp_toggle(IDI("set.tog", i), on)) RUN(m, "screensaver", "lock", on ? "off" : "on");
+    } else if (r->kind == K_SOURCE) {
+        /* the slideshow's wallpapers: all, favourites or a collection */
+        static char names[6][64];
+        const char *labels[8] = { "All", "Favourites" }, *values[8] = { "all", "favourites" };
+        int n = 2, nc = collections(m, names, 6);
+        for (int k = 0; k < nc; k++, n++) labels[n] = values[n] = names[k];
+        const char *cur = sp_setting(m, r->key, "");
+        int sel = 0;
+        if (!strcmp(cur, "*")) sel = 1;
+        else for (int k = 2; k < n; k++) if (!strcmp(cur, values[k])) sel = k;
+        int c = sp_choices(IDI("set.src", i), labels, n, sel, true, 46);
+        if (c >= 0 && c != sel) RUN(m, "slideshow", "from", values[c]);
+    } else if (r->kind == K_PICK) {
+        /* day or night wallpaper: the one on screen now becomes it */
+        const char *name = wallpaper_name(m, sp_setting(m, r->key, ""));
+        sp_label(*name ? name : "None", 16, sp.dim, BARE_MEDIUM);
+        const JVal *w = active_wallpaper(m, 0);
+        const char *id = json_str(json_get(w, "id"), "");
+        if (*id && sp_button(IDI("set.pick", i), SPI_PICTURE, "Use current", SP_BTN_GLASS).clicked)
+            RUN(m, "schedule", r->opts, id);
+    } else if (r->kind == K_TOGGLE) {
         bool on = setting_on(m, r->key);
         if (sp_toggle(IDI("set.tog", i), on)) RUN(m, "settings", "set", r->key, on ? "off" : "on");
     } else if (r->kind == K_CHOICE) {
@@ -2477,7 +2880,12 @@ static void settings(SpView *v, const SpModel *m) {
         (void)card;
         for (int i = 0; i < count; i++) {
             const SettingRow *r = &rows[i];
-            if (!strcmp(r->section, "General") || !want(search, r->title, r->section) || !setting_listed(m, r->key)) continue;
+            if (!strcmp(r->section, "General") || !want(search, r->title, r->section) || !row_listed(m, r)) continue;
+            /* the details show under their switch only while it's on */
+            if ((!strncmp(r->key, "day_", 4) || !strncmp(r->key, "night_", 6)) && !setting_on(m, "schedule")) continue;
+            if ((!strcmp(r->key, "slideshow_minutes") || !strcmp(r->key, "shuffle") || !strcmp(r->key, "slideshow_from")) &&
+                !setting_on(m, "slideshow"))
+                continue;
             if (strcmp(last, r->section)) {
                 if (open) bare_close_();
                 bare_box(.height = 8);
@@ -2507,6 +2915,8 @@ static void settings(SpView *v, const SpModel *m) {
 }
 
 /* ---- popovers and toasts ---------------------------------------------------------------------- */
+
+static void collections_popover(SpView *v, const SpModel *m);
 
 static void popovers(SpView *v, const SpModel *m) {
     if (!v->popover) return;
@@ -2559,14 +2969,18 @@ static void popovers(SpView *v, const SpModel *m) {
         bool fav = json_bool(json_get(w, "favourite"), 0);
         const JVal *ds = json_get(m->status, "displays");
         int nd = ds && ds->t == J_ARR ? ds->n : 0;
-        float x = v->popover_at.x + 270 > win.x ? win.x - 280 : v->popover_at.x;
-        float y = v->popover_at.y + 60 + 46 * (nd + 3) > win.y ? win.y - 70 - 46 * (nd + 3) : v->popover_at.y;
-        bare_column(.id = ID("pop.card"), .position = BARE_ABSOLUTE, .x = x, .y = y, .width = 270, .padding = 8, .gap = 2,
+        int extra = 4;
+#ifdef _WIN32
+        extra++;
+#endif
+        float x = v->popover_at.x + 290 > win.x ? win.x - 300 : v->popover_at.x;
+        float y = v->popover_at.y + 60 + 46 * (nd + 3 + extra) > win.y ? win.y - 70 - 46 * (nd + 3 + extra) : v->popover_at.y;
+        bare_column(.id = ID("pop.card"), .position = BARE_ABSOLUTE, .x = x, .y = y, .width = 290, .padding = 8, .gap = 2,
                     .radius = 22, .glass = sp_glass_panel(), .border = 1, .border_color = sp.hair,
                     .shadow = { 0, 18, 44, 0, BARE_RGBA(0, 0, 0, 110) }) {
             int act = -1;
-            const char *labels[12];
-            const char *icons[12];
+            const char *labels[20];
+            const char *icons[20];
             static char disp[8][64];
             int n = 0;
             labels[n] = "Apply to every display"; icons[n++] = SPI_DISPLAY;
@@ -2574,8 +2988,21 @@ static void popovers(SpView *v, const SpModel *m) {
                 snprintf(disp[i], 64, "Apply to display %d", (int)json_num(json_get(&ds->kids[i], "index"), i + 1));
                 labels[n] = disp[i]; icons[n++] = SPI_DISPLAY;
             }
+            bool picked = sp_selected(v, id);
+            int a_fav = n;
             labels[n] = fav ? "Remove from Favourites" : "Add to Favourites"; icons[n++] = fav ? SPI_STAR_LINE : SPI_STAR;
+            int a_coll = n;
+            labels[n] = "Add to collection"; icons[n++] = SPI_LAYERS;
+            int a_sel = n;
+            labels[n] = picked ? "Deselect" : "Select"; icons[n++] = SPI_CHECK;
+            int a_folder = n;
             labels[n] = "Show in folder"; icons[n++] = SPI_FOLDER;
+            int a_export = n;
+            labels[n] = "Export (.spf)"; icons[n++] = SPI_DOWNLOAD;
+            int a_scr = -1;
+#ifdef _WIN32
+            if (setting_listed(m, "screensaver_audio")) { a_scr = n; labels[n] = "Use as screensaver"; icons[n++] = SPI_TILES; }
+#endif
             labels[n] = "Remove from library"; icons[n++] = SPI_DELETE;
             for (int i = 0; i < n; i++) {
                 bare_row(.id = IDI("pop.card.i", i), .height = 44, .width = BARE_GROW, .pad = { 0, 14, 0, 14 }, .gap = 12,
@@ -2592,14 +3019,115 @@ static void popovers(SpView *v, const SpModel *m) {
                     char num[8];
                     snprintf(num, sizeof num, "%d", (int)json_num(json_get(&ds->kids[act - 1], "index"), act));
                     RUN(m, "apply", id, "--display", num);
-                } else if (act == nd + 1) RUN(m, "favourite", id, fav ? "off" : "on");
-                else if (act == nd + 2) { if (m->open_path) m->open_path(m->user, json_str(json_get(w, "path"), "")); }
+                } else if (act == a_fav) RUN(m, "favourite", id, fav ? "off" : "on");
+                else if (act == a_coll) {
+                    v->popover = 5;
+                    v->coll_for_menu = true;
+                    v->new_coll[0] = 0;
+                } else if (act == a_sel) { sp_select_set(v, id, !picked); v->sel_anchor = v->menu_card; }
+                else if (act == a_folder) { if (m->open_path) m->open_path(m->user, json_str(json_get(w, "path"), "")); }
+                else if (act == a_export) {
+                    char name[160];
+                    snprintf(name, sizeof name, "%s.spf", json_str(json_get(w, "name"), "wallpaper"));
+                    for (char *c = name; *c; c++) if (strchr("\\/:*?\"<>|", *c)) *c = '_';
+                    snprintf(v->export_id, sizeof v->export_id, "%s", id);
+                    bare_file_dialog(ID("dlg.spf"), BARE_FILE_SAVE, "Screen+ wallpaper:spf", name);
+                } else if (act == a_scr) RUN(m, "screensaver", "use", id);
                 else RUN(m, "remove", id);
             }
         }
     }
+    if (v->popover == 5) collections_popover(v, m);
     if (bare_key_pressed(BARE_KEY_ESCAPE)) v->popover = 0;
 }
+
+/* Add to collection: for the selection, or the card the menu was for. A tick: all of them are in it; a click puts
+ * them all in, or takes them all out. A new name makes a collection of them. */
+static void collections_popover(SpView *v, const SpModel *m) {
+    static char ids[512][24];
+    int n = 0;
+    if (v->coll_for_menu) {
+        const JVal *list = m->list;
+        if (list && list->t == J_ARR && v->menu_card >= 0 && v->menu_card < list->n)
+            snprintf(ids[n++], 24, "%s", json_str(json_get(json_get(&list->kids[v->menu_card], "wallpaper"), "id"), ""));
+    } else {
+        for (int i = 0; i < v->sel_n; i++) snprintf(ids[n++], 24, "%s", v->sel[i]);
+    }
+    if (!n) { v->popover = 0; return; }
+    char names[16][64];
+    int nc = collections(m, names, 16);
+    BareVec2 win = bare_window_size();
+    float h = 150.0f + 46.0f * (float)nc;
+    float x = fminf(v->popover_at.x, win.x - 380);
+    float y = v->coll_for_menu ? fminf(v->popover_at.y, win.y - h - 20) : v->popover_at.y - h - 12;
+    bare_column(.id = ID("pop.coll"), .position = BARE_ABSOLUTE, .x = x, .y = y, .width = 360, .padding = 10, .gap = 2,
+                .radius = 24, .glass = sp_glass_panel(), .border = 1, .border_color = sp.hair,
+                .shadow = { 0, 18, 44, 0, BARE_RGBA(0, 0, 0, 110) }) {
+        char head[64];
+        if (n == 1) snprintf(head, sizeof head, "Add to collection");
+        else snprintf(head, sizeof head, "Add %d to collection", n);
+        bare_row(.height = 40, .pad = { 0, 12, 0, 12 }, .align = BARE_CENTER) { sp_label(head, 16, sp.dim, BARE_SEMIBOLD); }
+        for (int k = 0; k < nc; k++) {
+            bool all = true;
+            for (int i = 0; i < n; i++)
+                all &= tag_has(json_str(json_get(json_get(item_by_id(m, ids[i]), "wallpaper"), "collections"), ""), names[k]);
+            bare_row(.id = IDI("pop.coll.i", k), .height = 44, .width = BARE_GROW, .pad = { 0, 14, 0, 14 }, .gap = 12,
+                     .align = BARE_CENTER, .radius = 14, .cursor = BARE_CURSOR_HAND, .hover = { .color = sp.faint }) {
+                if (bare_this().clicked) run_ids(m, "collection", all ? "remove" : "add", names[k], ids, n);
+                bare_row(.width = 18) { if (all) sp_icon(SPI_CHECK, 13, sp.accent); }
+                sp_label(names[k], 16, sp.ink, BARE_MEDIUM);
+            }
+        }
+        bool go = false;
+        bare_row(.gap = 8, .align = BARE_CENTER, .width = BARE_GROW, .pad = { 8, 4, 4, 4 }) {
+            static const BareBox field = { .color = { 255, 255, 255, 0 }, .border = BARE_ZERO, .height = 24,
+                                           .pad = { 1, 4, 1, 0 } };
+            bare_row(.width = BARE_GROW, .height = 46, .radius = 23, .pad = { 0, 14, 0, 16 }, .align = BARE_CENTER,
+                     .glass = sp_glass_control(), .border = 1, .border_color = sp.hair) {
+                BareState s = bare_input(v->new_coll, sizeof v->new_coll, .id = ID("pop.coll.in"), .style = &field,
+                                         .width = BARE_GROW, .placeholder = "New collection", .size = 16, .color = sp.ink,
+                                         .caret = sp.accent);
+                go = s.submitted;
+            }
+            go |= sp_button(ID("pop.coll.go"), SPI_ADD, NULL, SP_BTN_ICON).clicked;
+        }
+        /* ; separates collections in the library, so a name can't hold one */
+        for (char *c = v->new_coll; *c; c++) if (*c == ';') *c = ',';
+        if (go && v->new_coll[0]) {
+            run_ids(m, "collection", "add", v->new_coll, ids, n);
+            v->new_coll[0] = 0;
+            v->popover = 0;
+        }
+    }
+}
+
+/* The selection's Remove: asks first. */
+static void confirm_remove(SpView *v, const SpModel *m) {
+    if (!v->confirm_remove) return;
+    if (!v->sel_n) { v->confirm_remove = false; return; }
+    BareVec2 win = bare_window_size();
+    BareState scrim = bare_box(.position = BARE_ABSOLUTE, .width = win.x, .height = win.y, .id = ID("rm.scrim"),
+                               .color = BARE_RGBA(0, 0, 0, 90));
+    if (scrim.clicked || bare_key_pressed(BARE_KEY_ESCAPE)) { v->confirm_remove = false; return; }
+    bare_column(.id = ID("rm.box"), .position = BARE_ABSOLUTE, .anchor = BARE_MIDDLE, .width = 480, .padding = 26,
+                .gap = 16, .radius = 30, .glass = sp_glass_panel(), .border = 1, .border_color = sp.hair,
+                .shadow = { 0, 24, 60, 0, BARE_RGBA(0, 0, 0, 120) }) {
+        char t[80];
+        snprintf(t, sizeof t, "Remove %d wallpaper%s?", v->sel_n, v->sel_n == 1 ? "" : "s");
+        sp_label(t, 22, sp.ink, BARE_SEMIBOLD);
+        bare_text("They leave the library. Your files stay where they are; downloads Screen+ saved are deleted.",
+                  .size = 15, .color = sp.dim);
+        bare_row(.width = BARE_GROW, .gap = 10, .justify = BARE_END) {
+            if (sp_button(ID("rm.no"), NULL, "Cancel", SP_BTN_GLASS).clicked) v->confirm_remove = false;
+            if (sp_button(ID("rm.yes"), SPI_DELETE, "Remove", SP_BTN_DANGER).clicked) {
+                run_ids(m, "remove", "--ids", NULL, v->sel, v->sel_n);
+                sp_select_clear(v);
+                v->confirm_remove = false;
+            }
+        }
+    }
+}
+
 
 static void toast(const SpModel *m) {
     double age = bare_time() - m->message_time;
@@ -2633,6 +3161,11 @@ static void follow_window_setting(const SpModel *m) {
 void sp_draw(SpView *v, const SpModel *m) {
     if (!v || !m) return;
     follow_window_setting(m);
+    /* a file dropped on the window: into the library */
+    const char *dropped = bare_file_dropped();
+    if (dropped && *dropped) RUN(m, "import", dropped);
+    const char *spf = bare_file_chosen(ID("dlg.spf"));
+    if (spf && *spf && v->export_id[0]) { RUN(m, "export", v->export_id, spf); v->export_id[0] = 0; }
     sp_sounds = !json_get(m->settings, "ui_sounds") || setting_on(m, "ui_sounds");
     BareVec2 win = bare_window_size();
     BareColor base = sp.dark ? BARE_RGB(14, 22, 24) : BARE_RGB(214, 224, 222);
@@ -2664,7 +3197,9 @@ void sp_draw(SpView *v, const SpModel *m) {
                 }
             }
         }
+        marquee(v);
         popovers(v, m);
+        confirm_remove(v, m);
         toast(m);
     }
 }

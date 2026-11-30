@@ -53,6 +53,8 @@ static const char k_help[] =
     "  remove <wallpaper>     Remove it from the library\n"
     "  move <wallpaper> <n>   Put it at place n in the library (first, last)\n"
     "  displays               Displays, and saved ones not connected\n"
+    "  displays identify      Each display's number, as a notification\n"
+    "  apply --default -d N   That display back to the wallpaper for every display\n"
     "  mode [independent|duplicate|span]\n"
     "  store [search <words> | more | get <n>]   The Store: list, search, download\n"
     "  sharp [agree|licence|file.onnx] SHARP for Make wallpaper cooler (agree: accept Apple's licence, then it downloads; or your own .onnx)\n"

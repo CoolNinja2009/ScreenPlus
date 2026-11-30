@@ -11,6 +11,11 @@
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
+#define SEP_CH '\\'
+#else
+#define SEP_CH '/'
+#endif
+#ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
 typedef SRWLOCK Lock;
@@ -42,9 +47,9 @@ typedef pthread_cond_t Cond;
 #endif
 
 enum { DOC_STATUS, DOC_SETTINGS, DOC_LIST, DOC_LOOK, DOC_STORE, DOC_LAYOUT, DOC_UPSCALE, DOC_PROPS, DOC_RECORD, DOC_COOL,
-       DOC_COUNT };
+       DOC_SCR, DOC_RULES, DOC_COUNT };
 #define MAX_JOBS 32
-#define MAX_ARGS 12
+#define MAX_ARGS 64   /* a selection: up to 50 ids in one request */
 
 typedef struct Job { int argc; char *argv[MAX_ARGS]; } Job;
 
@@ -163,6 +168,12 @@ static void refresh(bool with_store) {
         publish(DOC_PROPS, take_data(sp_request(props)));
         publish(DOC_RECORD, take_data(sp_request(record)));
         publish(DOC_COOL, take_data(sp_request(cool)));
+        static const char *rules[] = { "rules", NULL };
+        publish(DOC_RULES, take_data(sp_request(rules)));
+#ifdef _WIN32
+        static const char *scr[] = { "screensaver", "status", NULL };
+        publish(DOC_SCR, take_data(sp_request(scr)));
+#endif
         if (with_store) publish(DOC_STORE, take_data(sp_request(store)));
     }
     lock(&g.lock);
@@ -389,6 +400,8 @@ static void take_updates(Live *app) {
     app->model.props = app->docs[DOC_PROPS];
     app->model.record = app->docs[DOC_RECORD];
     app->model.cool = app->docs[DOC_COOL];
+    app->model.scr = app->docs[DOC_SCR];
+    app->model.rules = app->docs[DOC_RULES];
     app->model.store = app->docs[DOC_STORE];
 }
 
@@ -478,6 +491,10 @@ int main(int argc, char **argv) {
     static char previews[1024];
     previews_dir(previews, sizeof previews);
     app.model.previews = previews;
+    static char data[1024];   /* the data folder: the previews' grandparent */
+    snprintf(data, sizeof data, "%s", previews);
+    for (int k = 0; k < 2; k++) { char *s = strrchr(data, SEP_CH); if (s) *s = 0; }
+    app.model.data_dir = previews[0] ? data : NULL;
     sp_theme_set(system_dark(), BARE_RGB(0, 215, 5), 0);
     /* The title ends in a space so a second launch finds this window and not the classic one. */
     /* the classic window's size (1180 x 760), the layout drawn at 80% */

@@ -20,6 +20,9 @@ typedef struct SpModel {
     const JVal *props;      /* props: properties[] (NULL: a plain file) */
     const JVal *record;     /* record: the take, look/props/volume recordings, presets */
     const JVal *cool;       /* cool: Make wallpaper cooler's state and models */
+    const JVal *scr;        /* screensaver status (Windows): on, other, minutes, lock, policy, store, use */
+    const JVal *rules;      /* rules: pause[], mute[] (app names) */
+    const char *data_dir;   /* where Screen+ keeps its data and logs (NULL: unknown) */
     double record_time;     /* bare_time() when record arrived (playheads move on from its positions) */
     const JVal *store;      /* store: {loading, failed, error, items[]} */
     bool connected;         /* the service answered the last refresh */
@@ -93,7 +96,30 @@ typedef struct SpView {
     int layout_hist_n, layout_hist_at;
     int dragging_look;      /* slider being dragged + 1 */
     double look_sent;
+    /* Library selection: ids of the selected wallpapers (Ctrl/Cmd-click, Shift-click, a drag over empty space) */
+    char sel[512][24];
+    int sel_n;
+    int sel_anchor;         /* list index Shift-click ranges from (-1: none) */
+    char sel_before[512][24];   /* the selection when a drag began with Ctrl/Shift held: kept */
+    int sel_before_n;
+    bool mq_on, mq_moved;   /* the selection rectangle */
+    BareVec2 mq_from, mq_to;    /* window coordinates; mq_from moves with the scroll */
+    float mq_scroll;        /* the library's scroll when it began */
+    int drag_card;          /* 1 + the card being dragged to a new place (custom order) */
+    BareVec2 drag_from;
+    bool drag_moved;
+    char new_coll[64];      /* the collections popover's new name */
+    bool coll_for_menu;     /* the collections popover is for menu_card, not the selection */
+    bool confirm_remove;    /* the selection's Remove asks first */
+    char export_id[24];     /* the wallpaper Export (.spf) is saving, until the dialog answers */
 } SpView;
+
+/* The library selection (pure: test_view.c checks it). */
+void sp_select_clear(SpView *v);
+bool sp_selected(const SpView *v, const char *id);
+void sp_select_set(SpView *v, const char *id, bool on);
+/* The cards whose rects cross the rectangle a..b become the selection, on top of sel_before. */
+void sp_select_rect(SpView *v, const BareRect *cards, const char *const *ids, int n, BareVec2 a, BareVec2 b);
 
 void        sp_draw(SpView *view, const SpModel *model);
 /* Helpers the hosts share. */

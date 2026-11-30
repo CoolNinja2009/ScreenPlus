@@ -865,14 +865,23 @@ static void dispatch_mouse(Slot *s, int kind, int button, int wheel)
 
 static void handle_raw_mouse(HRAWINPUT raw)
 {
-    if (!E.cfg.s.htmlMouse || !cursor_is_desktop()) {
-        if (E.mouseSlot) { dispatch_mouse(E.mouseSlot, RIN_LEAVE, 0, 0); E.mouseSlot = NULL; }
-        return;
-    }
     UINT bytes = 0;
     if (GetRawInputData(raw, RID_INPUT, NULL, &bytes, sizeof(RAWINPUTHEADER)) != 0 || bytes > sizeof(RAWINPUT)) return;
     RAWINPUT ri;
     if (GetRawInputData(raw, RID_INPUT, &ri, &bytes, sizeof(RAWINPUTHEADER)) != bytes || ri.header.dwType != RIM_TYPEMOUSE) return;
+    if (!E.cfg.s.htmlMouse || !cursor_is_desktop()) {
+        if (E.mouseSlot) { dispatch_mouse(E.mouseSlot, RIN_LEAVE, 0, 0); E.mouseSlot = NULL; }
+        /* Keep the held buttons true off the desktop too: a release over a window or the taskbar would otherwise leave
+         * the button "down" in every later message. */
+        USHORT g = ri.data.mouse.usButtonFlags;
+        if (g & RI_MOUSE_LEFT_BUTTON_DOWN) E.mouseButtons |= 1;
+        if (g & RI_MOUSE_RIGHT_BUTTON_DOWN) E.mouseButtons |= 2;
+        if (g & RI_MOUSE_MIDDLE_BUTTON_DOWN) E.mouseButtons |= 4;
+        if (g & RI_MOUSE_LEFT_BUTTON_UP) E.mouseButtons &= ~1;
+        if (g & RI_MOUSE_RIGHT_BUTTON_UP) E.mouseButtons &= ~2;
+        if (g & RI_MOUSE_MIDDLE_BUTTON_UP) E.mouseButtons &= ~4;
+        return;
+    }
     Slot *s = slot_at_cursor();
     if (s != E.mouseSlot) {
         if (E.mouseSlot) dispatch_mouse(E.mouseSlot, RIN_LEAVE, 0, 0);

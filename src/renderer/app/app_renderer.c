@@ -276,7 +276,11 @@ static void app_input(Renderer *base, const RendererInput *in)
         MapWindowPoints(target, sub, &p, 1);
         target = sub;
     }
-    WPARAM mk = (in->buttons & 1 ? MK_LBUTTON : 0) | (in->buttons & 2 ? MK_RBUTTON : 0) | (in->buttons & 4 ? MK_MBUTTON : 0);
+    /* Like Windows' own messages, an UP's wParam no longer holds the button released: SDL3 (Bare) takes presses and
+     * releases only from changes in these MK_ bits, so a stale MK_LBUTTON on WM_LBUTTONUP left the button held and
+     * every later click was dropped. */
+    int held = in->buttons & ~(in->kind == RIN_UP && in->button < 3 ? 1 << in->button : 0);
+    WPARAM mk = (held & 1 ? MK_LBUTTON : 0) | (held & 2 ? MK_RBUTTON : 0) | (held & 4 ? MK_MBUTTON : 0);
     LPARAM xy = MAKELPARAM((short)p.x, (short)p.y);
     static const UINT down[] = { WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN }, up[] = { WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP };
     switch (in->kind) {

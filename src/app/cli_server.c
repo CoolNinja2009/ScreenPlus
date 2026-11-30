@@ -14,6 +14,11 @@
 #include "../common/json.h"
 #include "../common/log.h"
 #include "../common/paths.h"
+#ifdef _WIN32
+#include "../common/scrnsave.h"
+#else
+#include "../linux/desktop.h"
+#endif
 #include "preview.h"
 #include "../renderer/html/wallpaper_api.h"
 #include <stdarg.h>
@@ -298,8 +303,9 @@ static void cmd_status(Reply *r)
         jstr(b, m->name);
         sb_puts(b, ",\"id\":");
         jstr(b, m->id);
-        sb_printf(b, ",\"width\":%ld,\"height\":%ld,\"hz\":%u,\"primary\":%s,\"state\":", m->rect.right - m->rect.left,
-                  m->rect.bottom - m->rect.top, m->refreshHz, m->primary ? "true" : "false");
+        sb_printf(b, ",\"width\":%ld,\"height\":%ld,\"hz\":%u,\"primary\":%s,\"own\":%s,\"state\":", m->rect.right - m->rect.left,
+                  m->rect.bottom - m->rect.top, m->refreshHz, m->primary ? "true" : "false",
+                  config_has_override(&g_app.cfg, m->id) ? "true" : "false");
         jstr(b, rs);
         sb_printf(b, ",\"covered\":%s,\"failed\":%s,\"failures\":%d,\"error\":", ms && ms->covered ? "true" : "false",
                   ms && ms->failed ? "true" : "false", ms ? ms->failures : 0);
@@ -354,6 +360,33 @@ static void cmd_list(Reply *r, const Req *q)
     else say(r, L"\n%d of %d wallpaper(s)%ls\n", shown, c->count, anyOn ? L"   * = on screen" : L"");
 }
 
+/* displays identify: each display's number on it (Windows), or as notifications (Linux, macOS) */
+#ifdef _WIN32
+void identify_displays(const MonitorInfo *mons, int n);   /* ui/identify.c */
+#endif
+
+static void identify_all(void)
+{
+#ifdef _WIN32
+    identify_displays(g_app.mons, g_app.monCount);
+#else
+    for (int i = 0; i < g_app.monCount; i++) {
+        const MonitorInfo *m = &g_app.mons[i];
+        char text[200];
+        snprintf(text, sizeof text, "Display %d: %ls, %ldx%ld", m->index, m->name, (long)(m->rect.right - m->rect.left),
+                 (long)(m->rect.bottom - m->rect.top));
+#ifdef __APPLE__
+        char script[300];
+        snprintf(script, sizeof script, "display notification \"%s\" with title \"Screen+\"", text);
+        const char *argv[] = { "osascript", "-e", script, NULL };
+#else
+        const char *argv[] = { "notify-send", "-a", "Screen+", "-t", "5000", text, NULL };
+#endif
+        sp_run(argv, NULL, 0);
+    }
+#endif
+}
+
 static void cmd_displays(Reply *r)
 {
     sb_puts(&r->data, "[");
@@ -401,12 +434,24 @@ static void cmd_displays(Reply *r)
 
 static void cmd_apply(Reply *r, const Req *q)
 {
-    if (q->argc < 2) {
+    if (q->argc < 2 && !has_flag(q, L"--default")) {
         fail(r, L"Usage: screenplus apply <name | number | id | file> [--display N]");
         return;
     }
     const MonitorInfo *mon;
     if (!resolve_display(r, q, &mon)) return;
+    if (has_flag(q, L"--default")) {                     /* apply --default --display N: back to every display's */
+        if (!mon) {
+            fail(r, L"Usage: screenplus apply --default --display N");
+            return;
+        }
+        config_clear_override(&g_app.cfg, mon->id);
+        app_save_config();
+        ui_on_config_changed();
+        say(r, L"Display %d shows the wallpaper for every display again.\n", mon->index);
+        sb_printf(&r->data, "{\"display\":%d,\"default\":true}", mon->index);
+        return;
+    }
     wchar_t what[SP_MAX_PATH];
     join_args(q, 1, what, SP_COUNTOF(what));
     Config *c = &g_app.cfg;
@@ -543,8 +588,28 @@ static void cmd_export(Reply *r, const Req *q)
     say(r, L"Exported %ls.\n", path);
 }
 
+/* remove --ids <id>...: several at once (the Bare window's selection); ids, so no names to join */
+static void remove_ids(Reply *r, const Req *q)
+{
+    int n = 0;
+    for (int i = 1; i < q->argc; i++) {
+        WallpaperEntry *e = config_find(&g_app.cfg, q->argv[i]);
+        if (!e) continue;
+        wchar_t id[SP_ID_LEN];
+        str_copy(id, SP_COUNTOF(id), e->id);
+        library_remove(id);
+        n++;
+    }
+    say(r, L"Removed %d wallpaper%ls from the library.\n", n, n == 1 ? L"" : L"s");
+    sb_printf(&r->data, "{\"removed\":%d}", n);
+}
+
 static void cmd_remove(Reply *r, const Req *q)
 {
+    if (has_flag(q, L"--ids")) {
+        remove_ids(r, q);
+        return;
+    }
     wchar_t what[SP_MAX_PATH];
     join_args(q, 1, what, SP_COUNTOF(what));
     WallpaperEntry *e = find_wallpaper(r, what);
@@ -606,6 +671,20 @@ static int parse_int(const wchar_t *v, int lo, int hi, int *out);
 
 static void cmd_favourite(Reply *r, const Req *q)
 {
+    if (has_flag(q, L"--ids") && q->argc > 2) {          /* favourite --ids on|off <id>...: a selection */
+        int on = str_ieq(q->argv[1], L"on"), n = 0;
+        for (int i = 2; i < q->argc; i++) {
+            WallpaperEntry *f = config_find(&g_app.cfg, q->argv[i]);
+            if (!f) continue;
+            f->flags = on ? f->flags | WPFLAG_FAV : f->flags & ~WPFLAG_FAV;
+            n++;
+        }
+        app_save_config();
+        ui_on_config_changed();
+        say(r, on ? L"Added %d to Favourites.\n" : L"Took %d out of Favourites.\n", n);
+        sb_printf(&r->data, "{\"favourite\":%s,\"count\":%d}", on ? "true" : "false", n);
+        return;
+    }
     WallpaperEntry *e = q->argc > 1 ? find_wallpaper(r, q->argv[1]) : NULL;
     if (q->argc < 2) {
         fail(r, L"Usage: screenplus favourite <wallpaper> [on | off | toggle]");
@@ -2110,6 +2189,14 @@ static void settings_print(Reply *r)
         else if (k_settings[i].kind != SK_BOOL) jstr(&r->data, shown);
         else sb_puts(&r->data, v ? "true" : "false");
     }
+    /* for the Bare window's Slideshow card: the source ("" all, "*" favourites, else a collection) and the day and
+     * night picks (ids); set through `slideshow from` and `schedule day|night` */
+    sb_puts(&r->data, ",\"slideshow_from\":");
+    jstr(&r->data, s->slideshowFrom);
+    sb_puts(&r->data, ",\"day_wallpaper\":");
+    jstr(&r->data, s->dayWallpaper);
+    sb_puts(&r->data, ",\"night_wallpaper\":");
+    jstr(&r->data, s->nightWallpaper);
     sb_puts(&r->data, "}");
 }
 
@@ -2316,6 +2403,52 @@ static void cmd_settings(Reply *r, const Req *q)
     fail(r, L"Unknown setting \"%ls\". See: screenplus settings", q->argv[2]);
 }
 
+#ifdef _WIN32
+/* screensaver [status | on | off | preview | timeout <minutes> | lock on|off]: the Bare window's Screensaver card.
+ * ScreenPlus.com does these itself (they work without the app); the window has only this socket. */
+static void cmd_screensaver(Reply *r, const Req *q)
+{
+    const wchar_t *sub = q->argc > 1 ? q->argv[1] : L"";
+    wchar_t e[256] = L"";
+    int v;
+    if (str_ieq(sub, L"on") || str_ieq(sub, L"off")) {
+        if (paths_packaged()) {
+            fail(r, L"The Store copy can't be the Windows screensaver.");
+            return;
+        }
+        if (!scr_enable(str_ieq(sub, L"on"), e, SP_COUNTOF(e))) {
+            fail(r, L"%ls", e);
+            return;
+        }
+    } else if (str_ieq(sub, L"timeout") && q->argc > 2 && parse_int(q->argv[2], 1, 1440, &v)) {
+        if (!scr_set_timeout(v * 60)) {
+            fail(r, L"Could not change the screensaver timeout.");
+            return;
+        }
+    } else if (str_ieq(sub, L"lock") && q->argc > 2 && (str_ieq(q->argv[2], L"on") || str_ieq(q->argv[2], L"off"))) {
+        scr_set_secure(str_ieq(q->argv[2], L"on"));
+    } else if (str_ieq(sub, L"preview")) {
+        if (!scr_launch(L"/s")) {
+            fail(r, L"Could not start the screensaver.");
+            return;
+        }
+    } else if (sub[0] && !str_ieq(sub, L"status")) {
+        fail(r, L"Usage: screenplus screensaver [status | on | off | preview | timeout <minutes> | lock on|off | use <wallpaper>]");
+        return;
+    }
+    ScrState st;
+    scr_query(&st);
+    int on = st.ours && st.active;
+    const WallpaperEntry *w = g_app.cfg.screensaver[0] ? config_find(&g_app.cfg, g_app.cfg.screensaver) : NULL;
+    say(r, L"Screen+ screensaver: %ls, after %d min.\n", on ? L"on" : L"off", st.timeoutSec / 60);
+    sb_printf(&r->data, "{\"on\":%s,\"other\":%s,\"minutes\":%d,\"lock\":%s,\"policy\":%s,\"store\":%s,\"use\":",
+              on ? "true" : "false", st.active && !st.ours ? "true" : "false", st.timeoutSec / 60,
+              st.secure ? "true" : "false", st.policy ? "true" : "false", paths_packaged() ? "true" : "false");
+    jstr(&r->data, w ? w->id : L"");
+    sb_puts(&r->data, "}");
+}
+#endif
+
 static void rules_json(StrBuf *b, const wchar_t *list)
 {
     wchar_t it[MAX_PATH];
@@ -2375,6 +2508,9 @@ static void run(Reply *r, const Req *q)
         cmd_rules(r, q);
     } else if (str_ieq(c, L"list") || str_ieq(c, L"ls")) {
         cmd_list(r, q);
+    } else if ((str_ieq(c, L"displays") || str_ieq(c, L"monitors")) && q->argc > 1 && str_ieq(q->argv[1], L"identify")) {
+        identify_all();
+        say(r, L"Showing each display's number.\n");
     } else if (str_ieq(c, L"displays") || str_ieq(c, L"monitors")) {
         cmd_displays(r);
     } else if (str_ieq(c, L"apply") || str_ieq(c, L"set")) {
@@ -2430,6 +2566,10 @@ static void run(Reply *r, const Req *q)
     } else if (str_ieq(c, L"ui") && q->argc == 2 && str_ieq(q->argv[1], L"classic")) {
         app_show_classic_ui();
         say(r, L"Classic window opened.\n");
+#ifdef _WIN32
+    } else if (str_ieq(c, L"screensaver") && !(q->argc > 2 && str_ieq(q->argv[1], L"use"))) {
+        cmd_screensaver(r, q);
+#endif
     } else if (str_ieq(c, L"screensaver") && q->argc > 2 && str_ieq(q->argv[1], L"use")) {
         WallpaperEntry *e = NULL;
         if (!str_ieq(q->argv[2], L"desktop") && !(e = find_wallpaper(r, q->argv[2]))) return;
