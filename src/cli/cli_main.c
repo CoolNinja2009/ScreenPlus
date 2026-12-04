@@ -184,7 +184,7 @@ static int request(int argc, wchar_t **argv, JVal **reply)
     for (int i = 0; i < argc; i++) {
         wchar_t full[SP_MAX_PATH];
         const wchar_t *a = argv[i];
-        if (i && a[0] != L'-' && !str_istarts(a, L"https://") && !str_istarts(a, L"http://") &&
+        if (i && a[0] != L'-' && !str_istarts(a, L"https://") && !str_istarts(a, L"http://") && !str_istarts(a, L"magnet:") &&
             (pathArgs || (exportPath && i == 2) || (maybePath && looks_like_path(a))) &&
             GetFullPathNameW(a, SP_COUNTOF(full), full, NULL))
             a = full;

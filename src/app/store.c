@@ -14,6 +14,8 @@
  *     CACHE_DAYS in <cache>\store.
  *   - Download hands the best file to url_import.c, one job at a time, so presses queue. A site that hands files
  *     out only on its own page (a captcha, a download limit, an encrypted link) gets that page opened instead.
+ *   - Adult filter (adult_filter.c, setting adult_filter): a fetched preview is judged before its card shows it
+ *     (preview stays STORE_LOADING until then) and a flagged card leaves the view. A change of the setting lists again.
  * The UI thread owns all state; a worker gets a copy of what it needs and posts its result back (WM_SP_STORE),
  * where results of an older listing are dropped. */
 #include "store_src.h"
@@ -102,6 +104,7 @@ static int        g_queued, g_hasActive, g_seen;
 static uint32_t   g_active;         /* the card url_import is downloading for the Store; g_seen: finished then */
 static uint32_t   g_done[256];      /* cards added to the library this session (a ring) */
 static int        g_doneCount;
+static int        g_adultOn;        /* the adult filter, as the current listing was made */
 
 /* ---------------------------------------------------------------- workers */
 
@@ -234,6 +237,12 @@ static void run(const Task *t, IWICImagingFactory *wic)
     r->key = t->key;
     if (t->kind == T_PREVIEW) {
         r->ok = t->cached || fetch_file(t->url, t->dest, r->error, SP_COUNTOF(r->error));
+        if (!r->ok && t->item.previewBig) {     /* new uploads often have only the small crop yet: it fills the card */
+            wchar_t small_url[600];
+            src->preview_url(&t->item, 0, g_webp, small_url, SP_COUNTOF(small_url));
+            r->ok = fetch_file(small_url, t->dest, r->error, SP_COUNTOF(r->error));
+        }
+        if (!r->ok) LOGW(L"store: preview %ls: %ls", t->url, r->error);
         if (r->ok && wic) r->hash = dhash(wic, t->dest, &r->hashed);
     } else {
         int len = 0, status = 0;
@@ -335,12 +344,12 @@ static void sweep_cache(void)
     FindClose(h);
 }
 
-/* Windows decodes WebP with its WebP Image Extension (there on most PCs); the thumbnail worker goes through WIC. */
-static int webp_decodes(void)
+/* Windows decodes WebP with its WebP Image Extension (there on most PCs); the thumbnail worker goes through WIC.
+ * Asked on a thread of its own: the Store may start inside a CLI request (a sent WM_COPYDATA), where COM refuses
+ * the call out to the codec's package and WebP looked missing. */
+#ifdef _WIN32
+static DWORD WINAPI webp_probe(void *arg)
 {
-#ifndef _WIN32
-    return 1;                           /* ffmpeg reads it */
-#else
     int ok = 0;
     HRESULT co = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     IWICImagingFactory *f = NULL;
@@ -351,6 +360,22 @@ static int webp_decodes(void)
         SP_RELEASE(f);
     }
     if (SUCCEEDED(co)) CoUninitialize();
+    *(int *)arg = ok;
+    return 0;
+}
+#endif
+
+static int webp_decodes(void)
+{
+#ifndef _WIN32
+    return 1;                           /* ffmpeg reads it */
+#else
+    static int ok;                      /* static: a probe that outlives the wait still writes somewhere valid */
+    ok = 0;
+    HANDLE t = CreateThread(NULL, 0, webp_probe, &ok, 0, NULL);
+    if (!t) return 0;
+    WaitForSingleObject(t, 5000);
+    CloseHandle(t);
     return ok;
 #endif
 }
@@ -601,7 +626,7 @@ static int blocked(const StoreItem *it)
 
 static int shown(const StoreItem *it)
 {
-    if (it->dupOf || blocked(it)) return 0;
+    if (it->dupOf || blocked(it) || (g_adultOn && it->adult == ADULT_FLAGGED)) return 0;
     if (S.filter[SF_KIND] && it->kind != S.filter[SF_KIND]) return 0;
     if (S.filter[SF_SOURCE] && it->source != S.filter[SF_SOURCE] - 1) return 0;
     int64_t px = pixels(it), need = (int64_t)k_resMin[g_query.res][0] * k_resMin[g_query.res][1];
@@ -660,6 +685,7 @@ static int append(const StoreItem *in, int source)
     it->dl = STOREDL_IDLE;
     it->dupOf = 0;
     it->hashed = 0;
+    it->adult = ADULT_UNKNOWN;
     if (!it->w && it->varCount) {
         const StoreVariant *b = store_best(it);
         it->w = b->w;
@@ -764,6 +790,8 @@ static void relist(void)
     }
     g_out = 0;
     g_started = 1;
+    g_adultOn = g_app.cfg.s.adultFilter;
+    if (!g_adultOn) adult_forget();
     if (start()) round_start();
     LOGD(L"store: listing '%ls' (category %d, resolution %d, sort %d, kind %d, site %d)", S.query, S.filter[SF_CATEGORY],
          S.filter[SF_RES], S.filter[SF_SORT], S.filter[SF_KIND], S.filter[SF_SOURCE]);
@@ -807,7 +835,12 @@ static void on_list(Result *r)
 
 /* ---------------------------------------------------------------- the page's calls */
 
-const StoreState *store_get(void) { return &S; }
+const StoreState *store_get(void)
+{
+    if (g_started && g_adultOn != g_app.cfg.s.adultFilter) relist();     /* Settings (window, CLI or Bare) changed it */
+    str_copy(S.notice, SP_COUNTOF(S.notice), g_adultOn ? adult_status() : L"");
+    return &S;
+}
 
 const wchar_t *store_source_name(int source)
 {
@@ -1102,8 +1135,24 @@ static void on_detail(int i, const Result *r)
 
 void store_on_event(WPARAM wp, LPARAM lp)
 {
+    if (wp == 1) {                             /* the adult filter's verdict on a preview */
+        AdultVerdict *v = (AdultVerdict *)lp;
+        StoreItem *it = v && g_adultOn ? find_key(v->key) : NULL;
+        if (it && it->preview == STORE_LOADING && it->adult == ADULT_UNKNOWN) {
+            it->adult = v->verdict;
+            it->preview = v->verdict == ADULT_UNKNOWN ? STORE_NONE : STORE_READY;   /* unknown: asked again near the screen */
+            if (v->verdict == ADULT_FLAGGED) rebuild_view();
+        }
+        free(v);
+        ui_on_status();
+        return;
+    }
+    if (wp == 2) {                             /* the filter's state changed: the queue goes on */
+        adult_resume();
+        ui_on_status();
+        return;
+    }
     Result *r = (Result *)lp;
-    (void)wp;
     if (!r) return;
     if (r->gen == g_gen) {
         if (r->kind == T_LIST) {
@@ -1114,6 +1163,13 @@ void store_on_event(WPARAM wp, LPARAM lp)
                 on_detail(r->index, r);
             } else {
                 it->preview = r->ok ? STORE_READY : STORE_FAILED;
+                if (r->ok && g_adultOn && it->adult != ADULT_CLEAN) {   /* judged before anything shows it */
+                    wchar_t url[600], file[SP_MAX_PATH];
+                    preview_path(it, url, SP_COUNTOF(url), file, SP_COUNTOF(file));
+                    it->preview = STORE_LOADING;
+                    it->adult = ADULT_UNKNOWN;
+                    adult_check(it->key, file);
+                }
                 int b = bits64(r->hash);
                 if (r->hashed && b >= 6 && b <= 58) {   /* a plain picture hashes alike to many: no evidence */
                     it->hash = r->hash;
@@ -1146,6 +1202,7 @@ void store_on_import(void)
 
 void store_shutdown(void)
 {
+    adult_shutdown();
     if (!Q.threadCount) return;
     AcquireSRWLockExclusive(&Q.lock);
     Q.quit = 1;

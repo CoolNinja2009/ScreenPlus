@@ -11,6 +11,7 @@ int depth_child_main(int argc, char **argv)
     int mode = DEPTH_AUTO, png = 0, video = 0;
     HWND notify = NULL;
     paths_init();
+    if (argc > 1 && !strcmp(argv[1], "--adult-filter")) return adult_infer_main();
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--depth") && i + 2 < argc) { image = wide_from_utf8(argv[i + 1], -1); dir = wide_from_utf8(argv[i + 2], -1); i += 2; }
         else if (!strcmp(argv[i], "--model") && i + 1 < argc) model = wide_from_utf8(argv[++i], -1);

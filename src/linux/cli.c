@@ -500,7 +500,7 @@ int main(int argc, char **argv)
         g_startupLaunch = argc > 2 && !strcmp(argv[2], "--startup");
         return service_main();
     }
-    if (argc > 1 && !strcmp(argv[1], "--depth")) {
+    if (argc > 1 && (!strcmp(argv[1], "--depth") || !strcmp(argv[1], "--adult-filter"))) {
         char mod[MAX_PATH];
         paths_init();
         char *dir = sp_path_utf8(paths_exe_dir());

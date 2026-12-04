@@ -103,7 +103,7 @@ include(cmake/lang.cmake)
 set(SOURCES
     src/main.c src/common/i18n.c ${SP_LANG_C}
     src/common/util.c src/common/log.c src/common/paths.c src/common/json.c src/common/webfetch.c
-    src/common/ytdlp.c src/common/scrnsave.c src/common/autostart.c src/common/edid.c
+    src/common/ytdlp.c src/common/torrent.c src/common/scrnsave.c src/common/autostart.c src/common/edid.c
     src/screensaver/screensaver.c
     src/settings/config.c
     src/monitor/monitor.c
@@ -117,7 +117,7 @@ set(SOURCES
     src/renderer/html/html_renderer.c src/renderer/html/wallpaper_api.c
     src/renderer/app/app_renderer.c
     src/app/app.c src/app/supervisor.c src/app/startup.c src/app/library.c src/app/preview_capture.c
-    src/app/cli_server.c src/app/file_format.c src/app/url_import.c src/app/remux.c src/app/depth.c src/app/depth_infer.c src/app/webvideo.c src/app/store.c src/app/update.c src/app/samples_update.c src/app/rotate.c src/app/pptx.c
+    src/app/cli_server.c src/app/file_format.c src/app/url_import.c src/app/remux.c src/app/depth.c src/app/depth_infer.c src/app/webvideo.c src/app/store.c src/app/adult_filter.c src/app/update.c src/app/samples_update.c src/app/rotate.c src/app/pptx.c
     src/app/store_sources.c
     src/tray/tray.c
     src/ui/ui_core.c src/ui/ui_pages.c src/ui/textedit.c src/ui/thumbs.c src/ui/identify.c

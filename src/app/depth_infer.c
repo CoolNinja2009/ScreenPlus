@@ -1743,3 +1743,99 @@ done:
     log_shutdown();
     return rc;       /* the DLL stays loaded: the process ends now */
 }
+
+/* ---------------------------------------------------------------- adult filter (ScreenPlus.exe --adult-filter) */
+
+/* The Store's adult filter (adult_filter.c): a ViT-Base classifier (AdamCodd/vit-base-nsfw-detector, Apache-2.0,
+ * trained on photos and drawings) on the CPU. One picture path per line on stdin (UTF-8), one line back on stdout
+ * per path: the probability that it is adult, or -1 when it can't be read. The session stays open while the Store
+ * sends pictures; EOF ends the process, so the model's memory goes back to the system. Preprocessing follows the
+ * model's ViTFeatureExtractor: the whole picture stretched to 384 x 384, (v / 255 - 0.5) / 0.5. */
+#define ADULT_IN 384
+
+static float adult_score(IWICImagingFactory *f, Sess *x, const wchar_t *path)
+{
+    UINT w = 0, h = 0;
+    float score = -1.0f;
+    IWICBitmapSource *src = open_upright(f, path, &w, &h);
+    uint8_t *rgb = src ? scaled_rgb(f, src, ADULT_IN, ADULT_IN) : NULL;
+    float *chw = rgb ? (float *)malloc((size_t)ADULT_IN * ADULT_IN * 3 * sizeof(float)) : NULL;
+    OrtValue *in = NULL, *res = NULL;
+    if (chw) {
+        size_t n = (size_t)ADULT_IN * ADULT_IN;
+        for (size_t i = 0; i < n; i++)
+            for (int c = 0; c < 3; c++) chw[c * n + i] = rgb[i * 3 + c] / 127.5f - 1.0f;
+        int64_t shape[4] = { 1, 3, ADULT_IN, ADULT_IN };
+        ORT(g_o->CreateTensorWithDataAsOrtValue(x->mi, chw, n * 3 * sizeof(float), shape, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &in));
+        const char *inName[] = { "pixel_values" }, *outName[] = { "logits" };
+        ORT(g_o->Run(x->s, NULL, inName, (const OrtValue *const *)&in, 1, outName, 1, &res));
+        float *lg = NULL;
+        ORT(g_o->GetTensorMutableData(res, (void **)&lg));
+        score = 1.0f / (1.0f + expf(lg[0] - lg[1]));     /* softmax of two: label 1 is "nsfw" */
+    }
+done:
+    if (res) g_o->ReleaseValue(res);
+    if (in) g_o->ReleaseValue(in);
+    free(chw);
+    free(rgb);
+    SP_RELEASE(src);
+    return score;
+}
+
+#ifdef _WIN32
+static int adult_read(char *buf, int cap) { DWORD n = 0; return ReadFile(GetStdHandle(STD_INPUT_HANDLE), buf, (DWORD)cap, &n, NULL) ? (int)n : 0; }
+static void adult_write(const char *s) { DWORD n = 0; WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), s, (DWORD)strlen(s), &n, NULL); }
+#else
+#include <unistd.h>
+static int adult_read(char *buf, int cap) { ssize_t n = read(0, buf, (size_t)cap); return n > 0 ? (int)n : 0; }
+static void adult_write(const char *s) { ssize_t n = write(1, s, strlen(s)); (void)n; }
+#endif
+
+int adult_infer_main(void)
+{
+    IWICImagingFactory *f = NULL;
+    HMODULE dll = NULL;
+    Sess x;
+    wchar_t model[SP_MAX_PATH];
+    char line[4 * SP_MAX_PATH];
+    int len = 0, rc = 3;
+    memset(&x, 0, sizeof x);
+    log_init(L"adult");
+    HRESULT hrCo = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    adult_model_file(model, SP_COUNTOF(model));
+    if (FAILED(CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, &IID_IWICImagingFactory, (void **)&f))) goto out;
+    if (!(dll = load_runtime())) goto out;
+    rc = 4;
+    if (!sess_open(&x, dll, 0, model, 0, ADULT_IN, ADULT_IN)) goto out;
+    LOGI(L"adult: classifier ready (ONNX Runtime %hs)", g_ortVersion);
+    adult_write("ready\n");
+    rc = 0;
+    for (;;) {
+        char *nl = memchr(line, '\n', (size_t)len);
+        if (!nl) {
+            if (len == (int)sizeof line) len = 0;                /* a line too long for a path: drop it */
+            int got = adult_read(line + len, (int)sizeof line - len);
+            if (got <= 0) break;                                  /* the Store is done */
+            len += got;
+            continue;
+        }
+        *nl = 0;
+        if (nl > line && nl[-1] == '\r') nl[-1] = 0;
+        wchar_t *path = wide_from_utf8(line, -1);
+        char out[32];
+        double t0 = time_ms();
+        float s = path ? adult_score(f, &x, path) : -1.0f;
+        LOGD(L"adult: %.3f in %.0f ms: %ls", s, time_ms() - t0, path ? path_filename(path) : L"?");
+        free(path);
+        snprintf(out, sizeof out, "%.4f\n", s);
+        adult_write(out);
+        len -= (int)(nl + 1 - line);
+        memmove(line, nl + 1, (size_t)len);
+    }
+out:
+    if (x.s) sess_close(&x);
+    SP_RELEASE(f);
+    if (SUCCEEDED(hrCo)) CoUninitialize();
+    if (rc) LOGE(L"adult: the classifier could not start (%d)", rc);
+    return rc;
+}

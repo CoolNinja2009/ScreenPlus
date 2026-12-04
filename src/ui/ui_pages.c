@@ -768,7 +768,9 @@ static void draw_card(Ui *u, int vi, const WallpaperEntry *e, D2D1_RECT_F r, flo
     wchar_t meta[96], ext[16];
     str_copy(ext, SP_COUNTOF(ext), path_ext(e->path)[0] ? path_ext(e->path) + 1 : L"file");
     CharUpperW(ext);
-    if (wallpaper_is_url(e->path)) {               /* a live page or a stream: where it comes from */
+    if (str_istarts(e->path, L"magnet:")) {
+        str_printf(meta, SP_COUNTOF(meta), L"%ls · %.*ls", L"Stream", 7, L"Torrent");     /* no host to show */
+    } else if (wallpaper_is_url(e->path)) {        /* a live page or a stream: where it comes from */
         const wchar_t *host = wcsstr(e->path, L"://") + 3;
         if (str_istarts(host, L"www.")) host += 4;
         str_printf(meta, SP_COUNTOF(meta), L"%ls · %.*ls", e->type == WP_VIDEO ? L"Stream" : L"HTML",
@@ -1445,6 +1447,10 @@ static void draw_store(Ui *u, float cx, float cw)
 
     float top = 204;
     top += draw_notice(u, x, top, w);
+    if (s->notice[0]) {                        /* the adult filter isn't ready yet: previews wait */
+        ui_text(s->notice, u->fSmall, rectf(x + 2, top, w - 4, 20), t->text2);
+        top += 26;
+    }
     D2D1_RECT_F view = { cx, top, cx + cw, u->h };
     u->viewTop = top;
     u->viewH = u->h - top;
@@ -2075,20 +2081,21 @@ static void draw_settings(Ui *u, float cx, float cw)
         DepthState ds;
         depth_get(&ds);
 #ifndef _WIN32                          /* Lively is Windows-only */
-        int idx[] = { TOG_HTML_MOUSE, TOG_HTML_SPECTRUM, TOG_URL, TOG_DEPTH_ALL };
+        int idx[] = { TOG_HTML_MOUSE, TOG_HTML_SPECTRUM, TOG_URL, TOG_DEPTH_ALL, TOG_ADULT };
         const wchar_t *l[] = { L"Allow desktop mouse interaction", L"Enable audio-reactive spectrum",
-                               L"Import wallpapers from web links", L"Make image wallpapers interactive" };
-        const wchar_t *d[] = { NULL, NULL, NULL, ds.busy && !ds.id[0] ? ds.text : NULL };
-        int v[] = { s->htmlMouse, s->htmlAudio, s->urlImport, s->depthAll };
-        y = toggle_group(u, x, y, w, idx, l, d, v, 4);
+                               L"Import wallpapers from web links", L"Make image wallpapers interactive",
+                               L"Hide adult wallpapers in the Store" };
+        const wchar_t *d[] = { NULL, NULL, NULL, ds.busy && !ds.id[0] ? ds.text : NULL, NULL };
+        int v[] = { s->htmlMouse, s->htmlAudio, s->urlImport, s->depthAll, s->adultFilter };
+        y = toggle_group(u, x, y, w, idx, l, d, v, 5);
 #else
-        int idx[] = { TOG_HTML_MOUSE, TOG_HTML_SPECTRUM, TOG_LIVELY, TOG_URL, TOG_DEPTH_ALL };
+        int idx[] = { TOG_HTML_MOUSE, TOG_HTML_SPECTRUM, TOG_LIVELY, TOG_URL, TOG_DEPTH_ALL, TOG_ADULT };
         const wchar_t *l[] = { L"Allow desktop mouse interaction", L"Enable audio-reactive spectrum",
                                L"Import Lively wallpapers automatically", L"Import wallpapers from web links",
-                               L"Make image wallpapers interactive" };
-        const wchar_t *d[] = { NULL, NULL, NULL, NULL, ds.busy && !ds.id[0] ? ds.text : NULL };
-        int v[] = { s->htmlMouse, s->htmlAudio, s->livelyImport, s->urlImport, s->depthAll };
-        y = toggle_group(u, x, y, w, idx, l, d, v, 5);
+                               L"Make image wallpapers interactive", L"Hide adult wallpapers in the Store" };
+        const wchar_t *d[] = { NULL, NULL, NULL, NULL, ds.busy && !ds.id[0] ? ds.text : NULL, NULL };
+        int v[] = { s->htmlMouse, s->htmlAudio, s->livelyImport, s->urlImport, s->depthAll, s->adultFilter };
+        y = toggle_group(u, x, y, w, idx, l, d, v, 6);
 #endif
     }
     if (sf_want(u, L"Frame-rate limit", L"fps")) {
@@ -4523,6 +4530,7 @@ static void toggle_setting(int idx)
     case TOG_LIVELY:     s->livelyImport = !s->livelyImport; break;
     case TOG_URL:        s->urlImport = !s->urlImport; break;
     case TOG_DEPTH_ALL:  s->depthAll = !s->depthAll; break;
+    case TOG_ADULT:      s->adultFilter = !s->adultFilter; break;
     case TOG_AUDIO:      app_set_audio(!s->audio); ui_animate(); return;
     case TOG_SCR_AUDIO:  s->scrAudio = !s->scrAudio; break;
     case TOG_SCR_MOUSE:  s->scrExitOnMouse = !s->scrExitOnMouse; break;

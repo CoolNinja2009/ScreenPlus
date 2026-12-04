@@ -107,6 +107,7 @@ typedef struct Settings {
     int       webFps;         /* frame-rate cap for HTML wallpapers: 30, 60 or 0 (the display's rate) */
     int       livelyImport;   /* add newly installed Lively Wallpaper packages at launch */
     int       urlImport;      /* link button: import from web links (setup's optional yt-dlp component) */
+    int       adultFilter;    /* Store: hide adult wallpapers, judged from their pictures (adult_filter.c) */
     int       depthAll;       /* make every image wallpaper interactive (depth.c) when it is applied */
     wchar_t   depthModel[32]; /* the depth model's key (depth.c's table; unknown: the default) */
     ThemeMode theme;

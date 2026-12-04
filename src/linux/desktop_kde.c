@@ -10,6 +10,7 @@
 #include "../common/paths.h"
 #include "../common/util.h"
 #include "../common/edid.h"
+#include "../common/torrent.h"
 #include "../renderer/html/wallpaper_api.h"
 
 #define PLUGIN_ID "org.screenplus.wallpaper"
@@ -189,6 +190,28 @@ void kde_page_args(const WallpaperEntry *e, char **url, char **shim, char **scri
 
 /* What a stream wallpaper plays right now: yt-dlp's address, kept for two hours (they expire). Sites with no
  * combined stream give the picture alone, as a muted wallpaper wants it anyway. */
+/* A magnet link: the address rqbit serves its video at (common/torrent.c; the service owns rqbit). Opened once per
+ * link and kept while the service runs; rqbit and its pieces go when it stops (torrent_shutdown). */
+static char *magnet_address(const wchar_t *link)
+{
+    static struct { wchar_t link[SP_MAX_PATH]; char url[256]; } open[8];
+    static int next;
+    wchar_t url[200], err[200];
+    for (int i = 0; i < 8; i++)
+        if (open[i].url[0] && !wcscmp(open[i].link, link)) return open[i].url;
+    if (!torrent_open(link, url, SP_COUNTOF(url), NULL, err, SP_COUNTOF(err))) {
+        LOGW(L"kde: torrent: %ls", err);
+        return NULL;
+    }
+    int k = next++ % 8;
+    if (open[k].url[0]) torrent_close(open[k].link);   /* the oldest of eight goes */
+    str_copy(open[k].link, SP_COUNTOF(open[k].link), link);
+    char *u8 = utf8_from_wide(url, NULL);
+    snprintf(open[k].url, sizeof open[k].url, "%s", u8 ? u8 : "");
+    free(u8);
+    return open[k].url;
+}
+
 static char *stream_address(const wchar_t *link)
 {
     wchar_t dir[SP_MAX_PATH], name[32], file[SP_MAX_PATH];
@@ -281,7 +304,7 @@ static void put_wallpaper(StrBuf *b, const Config *c, const wchar_t *id, int pau
 {
     const WallpaperEntry *e = id && id[0] ? config_find((Config *)c, id) : NULL;
     char *uri = !e ? NULL : (e->flags & WPFLAG_YTDLP) ? stream_address(e->path)
-              : page_address(e);
+              : torrent_is_magnet(e->path) ? magnet_address(e->path) : page_address(e);
     WallpaperAdjust a = adjust_defaults();
     if (e) wpapi_load_adjust(e->id, &a);
     sb_puts(b, "{\"Source\":");

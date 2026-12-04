@@ -29,7 +29,7 @@ WallpaperType wallpaper_type_from_path(const wchar_t *path)
 
 int wallpaper_is_url(const wchar_t *path)
 {
-    return str_istarts(path, L"https://") || str_istarts(path, L"http://");
+    return str_istarts(path, L"https://") || str_istarts(path, L"http://") || str_istarts(path, L"magnet:?");
 }
 
 /* ---- app rules: "a.exe;b.exe", kept lowercase so a match is a plain compare */
@@ -180,6 +180,7 @@ void config_defaults(Config *c)
     c->s.webFps = 60;
     c->s.livelyImport = 1;
     c->s.urlImport = 1;
+    c->s.adultFilter = 1;
     c->s.depthAll = 0;
     str_copy(c->s.depthModel, SP_COUNTOF(c->s.depthModel), L"da2-small");
     c->s.theme = THEME_SYSTEM;
@@ -553,6 +554,7 @@ static int parse_text(Config *c, wchar_t *text)
             else if (str_ieq(key, L"web_fps")) { int f = _wtoi(val); s->webFps = f == 30 || f == 60 ? f : 0; }
             else if (str_ieq(key, L"lively_auto_import")) s->livelyImport = parse_bool(val, s->livelyImport);
             else if (str_ieq(key, L"url_import")) s->urlImport = parse_bool(val, s->urlImport);
+            else if (str_ieq(key, L"adult_filter")) s->adultFilter = parse_bool(val, s->adultFilter);
             else if (str_ieq(key, L"interactive_images")) s->depthAll = parse_bool(val, s->depthAll);
             else if (str_ieq(key, L"language")) str_copy(s->language, SP_COUNTOF(s->language), val);
             else if (str_ieq(key, L"depth_model")) str_copy(s->depthModel, SP_COUNTOF(s->depthModel), val);
@@ -722,7 +724,7 @@ BOOL config_save(const Config *c, const wchar_t *path)
               s->scrExitOnMouse, s->autoUpdate, s->autoUpdateSamples,
               s->theme == THEME_LIGHT ? "light" : s->theme == THEME_DARK ? "dark" : "system",
               s->uiMotion == 1 ? "reduced" : s->uiMotion == 2 ? "off" : "full", s->accentColor & 0xFFFFFF);
-    sb_printf(&b, "bare_ui=%d\r\n", s->bareUi);
+    sb_printf(&b, "bare_ui=%d\r\nadult_filter=%d\r\n", s->bareUi, s->adultFilter);
     sb_printf(&b, "ui_pour=%d\r\n", s->uiPour);
     sb_printf(&b, "ui_sounds=%d\r\n", s->uiSounds);
     sb_puts(&b, "language=");

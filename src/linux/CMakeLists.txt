@@ -53,8 +53,8 @@ set(SHARED
     ${ROOT}/settings/config.c ${ROOT}/renderer/html/wallpaper_api.c)
 
 include(${PROJECT_SOURCE_DIR}/cmake/lang.cmake)
-add_executable(screenplus ${ROOT}/common/i18n.c ${SP_LANG_C} cli.c service.c desktop_kde.c url_import.c http_linux.c preview.c feed.c webhost.c ${SHARED}
-    ${ROOT}/app/cli_server.c ${ROOT}/app/library.c ${ROOT}/app/file_format.c ${ROOT}/app/store.c ${ROOT}/app/store_sources.c
+add_executable(screenplus ${ROOT}/common/i18n.c ${SP_LANG_C} cli.c service.c desktop_kde.c url_import.c http_linux.c ${ROOT}/common/torrent.c preview.c feed.c webhost.c ${SHARED}
+    ${ROOT}/app/cli_server.c ${ROOT}/app/library.c ${ROOT}/app/file_format.c ${ROOT}/app/store.c ${ROOT}/app/adult_filter.c ${ROOT}/app/store_sources.c
     ${ROOT}/app/update.c ${ROOT}/app/samples_update.c ${ROOT}/app/depth.c ${ROOT}/app/rotate.c ${ROOT}/app/pptx.c)
 target_link_libraries(screenplus PRIVATE m pthread ${CMAKE_DL_LIBS} ${SP_MAC_LIBS})
 set_target_properties(screenplus PROPERTIES ENABLE_EXPORTS ON)   # screenplus-ui.so calls back into it
@@ -143,7 +143,7 @@ if(SCREENPLUS_ENGINE AND APPLE)
 elseif(SCREENPLUS_ENGINE)
     # gtk4-layer-shell has to come before libwayland-client on the link line
     pkg_check_modules(ENGINE REQUIRED IMPORTED_TARGET gtk4-layer-shell-0 gtk4 webkitgtk-6.0 mpv epoxy x11)
-    add_executable(screenplus-engine engine_gtk.c ${SHARED})
+    add_executable(screenplus-engine engine_gtk.c http_linux.c ${ROOT}/common/torrent.c ${SHARED})
     set_target_properties(screenplus-engine PROPERTIES INSTALL_RPATH "\$ORIGIN")
     target_link_libraries(screenplus-engine PRIVATE PkgConfig::ENGINE m pthread ${CMAKE_DL_LIBS})
     target_compile_options(screenplus-engine PRIVATE -Wall -Wno-unused -Wno-missing-braces -Wno-unknown-pragmas -Wno-deprecated-declarations)

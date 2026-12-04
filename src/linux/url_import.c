@@ -74,6 +74,32 @@ BOOL url_import_start(const wchar_t *url, int mode)
         return TRUE;
     }
 
+    if (str_istarts(url, L"magnet:?")) {            /* a torrent: played through rqbit (common/torrent.c), named from dn= */
+        wchar_t name[SP_NAME_LEN] = L"Torrent";
+        const wchar_t *dn = wcsstr(url, L"&dn=");
+        if (!dn) dn = wcsstr(url, L"?dn=");
+        if (dn) {
+            char *raw = utf8_from_wide(dn + 4, NULL), *w = raw;
+            for (char *c = raw; c && *c && *c != '&'; c++) {
+                if (*c == '%' && c[1] && c[2]) { unsigned v; sscanf(c + 1, "%2x", &v); *w++ = (char)v; c += 2; }
+                else *w++ = *c == '+' ? ' ' : *c;
+            }
+            if (raw) { *w = 0; wchar_t *t = wide_from_utf8(raw, -1); if (t && t[0]) str_copy(name, SP_COUNTOF(name), t); free(t); }
+            free(raw);
+        }
+        WallpaperEntry *e = config_add(&g_app.cfg, WP_VIDEO, url, g_title[0] ? g_title : name);
+        if (!e) {
+            set_failed(L"The library is full.");
+            return FALSE;
+        }
+        e->flags |= WPFLAG_URL;
+        g_st.finished++;
+        g_st.lastOk = 1;
+        app_save_config();
+        LOGI(L"link: magnet added as a stream (%ls)", e->name);
+        return TRUE;
+    }
+
     wchar_t dir[SP_MAX_PATH];
     str_copy(dir, SP_COUNTOF(dir), paths_downloads());
     dir_create_recursive(dir);

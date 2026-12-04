@@ -22,6 +22,7 @@
 #include "../common/log.h"
 #include "../common/paths.h"
 #include "../common/util.h"
+#include "../common/torrent.h"
 #include "../common/json.h"
 #include "../common/edid.h"
 #include "../renderer/html/wallpaper_api.h"
@@ -33,6 +34,7 @@ typedef struct Slot {
     GtkWindow          *win;
     GtkWidget          *gl;
     mpv_handle         *mpv;
+    wchar_t             magnet[SP_MAX_PATH];   /* a torrent it plays: closed with the slot */
     mpv_render_context *rc;
     WebKitWebView      *web;
     wchar_t             wallpaper[SP_ID_LEN];
@@ -271,7 +273,19 @@ static GtkWidget *mpv_view(Slot *s, const WallpaperEntry *e, const GdkRectangle 
     s->span = span != NULL;                     /* mpv_layout reads it */
     mpv_layout(s, e);
     free(s->uri);
-    s->uri = sp_file_uri(e->path);
+    s->uri = NULL;
+    if (torrent_is_magnet(e->path)) {              /* rqbit serves it on loopback (common/torrent.c) */
+        torrent_set_role(L"engine");
+        wchar_t url[200], err[200];
+        if (torrent_open(e->path, url, SP_COUNTOF(url), NULL, err, SP_COUNTOF(err))) {
+            s->uri = utf8_from_wide(url, NULL);
+            str_copy(s->magnet, SP_COUNTOF(s->magnet), e->path);
+        } else {
+            LOGW(L"engine: torrent: %ls", err);
+        }
+    } else {
+        s->uri = sp_file_uri(e->path);
+    }
     return gl;
 }
 
@@ -448,6 +462,8 @@ static void slot_clear(Slot *s)
     json_free(s->sent);
     free(s->uri);
     s->uri = NULL;
+    if (s->magnet[0]) torrent_close(s->magnet);
+    s->magnet[0] = 0;
     s->win = NULL;
     s->gl = NULL;
     s->mpv = NULL;

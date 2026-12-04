@@ -50,6 +50,20 @@ the Unlicense, its bundled components carry their own notices) and `qjs.exe`
 Fabrice Bellard, Charlie Gordon and the QuickJS-NG contributors, MIT License). Screen+ refuses
 any file that does not match these checksums.
 
+## rqbit 9.1.0 — Apache-2.0 (optional, separate program, downloaded on request)
+
+Used only for magnet links. The unmodified official release binary is run as a separate process, never linked:
+`rqbit.exe` from <https://github.com/ikatson/rqbit/releases/tag/v9.1.0> (SHA-256
+`9fb0c0dbe63ea7ca04611039e0244e570d115e79d3a0d4ac2bba22b9d80f3cbc`; Linux `rqbit-linux-amd64`
+`921061a82ee6a6b26754c6367886b5b6b4ce5916d3edd5db79c6cd5f2c23499f`; Copyright 2021 Igor Katson, Apache License 2.0).
+Screen+ refuses any file that does not match these checksums.
+
+## vit-base-nsfw-detector — Apache-2.0 (optional, downloaded on request)
+
+The Store's adult filter: `onnx/model_quantized.onnx` from <https://huggingface.co/AdamCodd/vit-base-nsfw-detector>
+(SHA-256 `432763a6899ebc418c55f784b98f90565e5fc694c778d2ffcb0294b12f6a7404`; fine-tuned from google/vit-base-patch16-384
+by AdamCodd, Apache License 2.0), run with ONNX Runtime below.
+
 ## ONNX Runtime 1.24.4 (DirectML build) — MIT; Depth Anything V2 Small — Apache-2.0 (optional, downloaded on request)
 
 Used only by "Make wallpaper cooler". Nothing is bundled: on the user's request Screen+ downloads, verifies

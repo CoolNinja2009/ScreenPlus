@@ -4,6 +4,7 @@
 #include "service.h"
 #include "../app/preview.h"
 #include "../app/file_format.h"
+#include "../common/torrent.h"
 #include "desktop.h"
 #include "../app/app.h"
 #include "../common/log.h"
@@ -754,6 +755,7 @@ int service_main(void)
     ui_destroy();
     depth_shutdown();
     store_shutdown();
+    torrent_shutdown();
     update_shutdown();
     samples_shutdown();
     if (g_desk == DESK_KDE) kde_restore();

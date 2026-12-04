@@ -88,7 +88,8 @@ the app with right-click > Open.
   folder that contains `index.html`.
 - **Share**: right-click a wallpaper to export it as `.spf`, or a collection as an `.spp` playlist. Opening either
   shows a preview before anything is added. See the [file formats](docs/file-formats.md).
-- **Store**: MotionBGS, Lively, MoeWalls, wallsflow, DesktopHut, Wallhaven and 4K Wallpapers.
+- **Store**: MotionBGS, Lively, MoeWalls, wallsflow, DesktopHut, Wallhaven and 4K Wallpapers. Adult wallpapers are
+  hidden by judging each preview (Settings, on by default; an 88 MB model downloads the first time).
 - **Customise**: colours, properties, recordings and Make wallpaper cooler. Depth models (Depth Anything 2 or 3)
   download the first time you pick one.
 - **Settings**: startup, screensaver, pausing, app rules, audio, updates, animations and the Bare window.
@@ -99,7 +100,7 @@ the app with right-click > Open.
 | Image | JPG, PNG, BMP, GIF, TIFF, WebP, HEIC, AVIF, JXR |
 | Web | HTML folders, Lively and Wallpaper Engine web wallpapers |
 | App | Windows programs (.exe), Lively app wallpapers |
-| Link | [yt-dlp sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md), direct video and image links, web pages |
+| Link | [yt-dlp sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md), direct video and image links, web pages, magnet links |
 
 Unity, Godot and Wallpaper Engine scene wallpapers aren't supported. App wallpapers are Windows only.
 
@@ -141,6 +142,8 @@ MIT, see [LICENSE](LICENSE). Third-party components are listed in [THIRD_PARTY_N
 - [FFmpeg](https://ffmpeg.org) (LGPL-2.1-or-later, dynamically linked)
 - [WebView2 SDK](https://developer.microsoft.com/microsoft-edge/webview2/) (BSD-3-Clause)
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) and [QuickJS-NG](https://github.com/quickjs-ng/quickjs) (MIT), optional
+- [rqbit](https://github.com/ikatson/rqbit) (Apache-2.0), downloaded the first time a magnet link is used
+- [vit-base-nsfw-detector](https://huggingface.co/AdamCodd/vit-base-nsfw-detector) (Apache-2.0), the Store's adult filter
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) and the depth models, downloaded when first picked:
   Depth Anything V2 Small (Apache-2.0), Base and Large (CC BY-NC 4.0); Depth Anything 3 (Apache-2.0); UperNet
   ConvNeXt-Tiny for motion (MIT)

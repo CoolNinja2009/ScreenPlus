@@ -1087,6 +1087,7 @@ static void cmd_store(Reply *r, const Req *q)
     }
     int previews = has_flag(q, L"--previews");
     if (s->failed) say(r, L"The Store could not be read: %ls\n", s->error);
+    if (s->notice[0]) say(r, L"%ls\n", s->notice);
     for (int i = 0; i < s->viewCount && i < 60; i++) {
         const StoreItem *it = &s->items[s->view[i]];
         say(r, L"%4d  %-13ls %-5ls %ls\n", i + 1, store_source_name(it->source), it->kind == SKIND_LIVE ? L"live" : L"still", it->title);
@@ -1094,6 +1095,8 @@ static void cmd_store(Reply *r, const Req *q)
     say(r, L"%d shown%ls\n", s->viewCount, s->loading ? L", still loading" : L"");
     sb_printf(&r->data, "{\"loading\":%s,\"failed\":%s,\"error\":", s->loading ? "true" : "false", s->failed ? "true" : "false");
     jstr(&r->data, s->error);
+    sb_puts(&r->data, ",\"notice\":");
+    jstr(&r->data, s->notice);
     sb_puts(&r->data, ",\"items\":[");
     for (int i = 0; i < s->viewCount && i < 60; i++) {
         const StoreItem *it = &s->items[s->view[i]];
@@ -2110,6 +2113,7 @@ static const struct { const wchar_t *key; size_t off; int kind; const wchar_t *d
     { L"web_fps",             offsetof(Settings, webFps),            SK_FPS,   L"Frame-rate limit for web wallpapers: 30, 60 or off" },
     { L"lively_auto_import",  offsetof(Settings, livelyImport),      SK_BOOL,  L"Add new Lively Wallpaper packages at launch" },
     { L"url_import",          offsetof(Settings, urlImport),         SK_BOOL,  L"Import wallpapers from web links (link button)" },
+    { L"adult_filter",        offsetof(Settings, adultFilter),       SK_BOOL,  L"Hide adult wallpapers in the Store (judged from their pictures)" },
     { L"interactive_images",  offsetof(Settings, depthAll),          SK_BOOL,  L"Make image wallpapers follow the mouse (depth)" },
     { L"language",            offsetof(Settings, language),          SK_LANG,  L"Window language: system, en or a code from the list in Settings" },
     { L"theme",               offsetof(Settings, theme),             SK_THEME, L"Window theme: system, light or dark" },

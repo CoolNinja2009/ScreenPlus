@@ -2518,6 +2518,8 @@ static void store_page(SpView *v, const SpModel *m) {
     const char *err = json_str(json_get(m->store, "error"), "");
     bare_column(.width = BARE_GROW, .height = BARE_GROW, .gap = 20, .scroll = BARE_SCROLL_Y, .pad = { 4, 6, 24, 6 }) {
         if (*err) sp_label(err, 16, BARE_RGB(255, 120, 120), BARE_REGULAR);
+        const char *notice = json_str(json_get(m->store, "notice"), "");
+        if (*notice) sp_label(notice, 15, sp.dim, BARE_REGULAR);
         BareVec2 win = bare_window_size();
         float avail = win.x - 272 - 18 * 3 - 30 * 2 - 12;
         int cols = avail > 1300 ? 4 : avail > 760 ? 3 : 2;
@@ -2613,6 +2615,7 @@ static const SettingRow rows[] = {
     { "Slideshow", "night_start", "Night from (hour)", SPI_CLOCK, K_NUMBER, "0 23" },
     { "Library", "lively_auto_import", "Add new Lively packages at launch", SPI_FOLDER, K_TOGGLE, NULL },
     { "Library", "url_import", "Import from web links", SPI_LINK, K_TOGGLE, NULL },
+    { "Library", "adult_filter", "Hide adult wallpapers in the Store", SPI_LOCK, K_TOGGLE, NULL },
     { "Library", "interactive_images", "Pictures follow the mouse (depth)", SPI_MOUSE, K_TOGGLE, NULL },
 #ifdef _WIN32
     { "Screensaver", "scr_on", "Use Screen+ as the screensaver", SPI_TILES, K_SCR_ON, NULL },

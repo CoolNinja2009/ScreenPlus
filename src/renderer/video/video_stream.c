@@ -8,11 +8,13 @@
  * tens of MB, not its size. When the wallpaper pauses, FFmpeg stops reading and the network goes quiet. Links to pages (WPFLAG_YTDLP) are resolved by yt-dlp to media addresses (common/ytdlp.c,
  * cached in cache\streams until shortly before they expire) and resolved again, to the same formats,
  * before they lapse or when the server refuses them. Network trouble pauses the picture and is retried
- * with backoff. */
+ * with backoff. Magnet links are added to rqbit (common/torrent.c), which serves the video over loopback in the same
+ * byte ranges; the torrent goes when the stream closes. */
 #include "video_internal.h"
 #include "../../common/util.h"
 #include "../../common/log.h"
 #include "../../common/ytdlp.h"
+#include "../../common/torrent.h"
 #include <winhttp.h>
 #include <process.h>
 #include <stdlib.h>
@@ -41,6 +43,8 @@ struct NetStream {
     int                track;              /* 0: picture (or both), 1: sound */
     volatile LONG     *quit;               /* the video source is closing */
     YtStream          *yt;                 /* resolved address (ytdlp) */
+    int                torrent;            /* page is a magnet link: url is rqbit's address for it */
+    wchar_t            local[200];
     const wchar_t     *url;                /* media address in use */
     int64_t            size;
     int64_t            pos;                /* read position (decode thread only) */
@@ -80,8 +84,10 @@ static int range_get(NetStream *n, int64_t start, uint8_t *buf, int cap, int *go
     if (!WinHttpCrackUrl(n->url, 0, 0, &uc) || !uc.dwHostNameLength || uc.dwHostNameLength >= SP_COUNTOF(host)) return 400;
     str_copyn(host, SP_COUNTOF(host), uc.lpszHostName, uc.dwHostNameLength);
     if (!n->session) {
-        n->session = WinHttpOpen(L"Mozilla/5.0 (compatible; ScreenPlus/" SP_VERSION_W L")", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        n->session = WinHttpOpen(L"Mozilla/5.0 (compatible; ScreenPlus/" SP_VERSION_W L")",
+                                 n->torrent ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+        if (n->session && n->torrent) WinHttpSetTimeouts(n->session, 0, 5000, 30000, 180000);   /* pieces come from peers */
         if (!n->session) return -1;
         WinHttpSetTimeouts(n->session, 10000, 10000, 20000, 30000);
     }
@@ -106,7 +112,9 @@ static int range_get(NetStream *n, int64_t start, uint8_t *buf, int cap, int *go
     if (!req) return -1;
     InterlockedExchangePointer((PVOID volatile *)&n->req, req);
     wchar_t range[80];
-    str_printf(range, SP_COUNTOF(range), L"Range: bytes=%lld-%lld\r\n", start, start + cap - 1);
+    int64_t last = start + cap - 1;
+    if (n->size > 0 && last >= n->size) last = n->size - 1;    /* past the end: rqbit answers 416, not the rest */
+    str_printf(range, SP_COUNTOF(range), L"Range: bytes=%lld-%lld\r\n", start, last);
     WinHttpAddRequestHeaders(req, range, (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
     if (n->yt && n->yt->headers[0])                /* the headers yt-dlp used to get the address */
         WinHttpAddRequestHeaders(req, n->yt->headers, (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
@@ -338,7 +346,20 @@ NetStream *netstream_open(const wchar_t *url, int ytdlp, int maxRes, int track, 
     }
     int cached = 0, got = 0, st = -1;
     int64_t total = -1;
-    if (ytdlp) {
+    if (torrent_is_magnet(url)) {
+        if (track) {                                 /* one file holds picture and sound */
+            err[0] = 0;
+            netstream_close(n);
+            return NULL;
+        }
+        torrent_set_role(L"engine");
+        if (!torrent_open(url, n->local, SP_COUNTOF(n->local), NULL, err, errCap)) {
+            netstream_close(n);
+            return NULL;
+        }
+        n->torrent = 1;
+        n->url = n->local;
+    } else if (ytdlp) {
         cached = ytdlp_cache_load(url, n->yt);
         if (!cached) {
             n->resolvedAt = time_ms();
@@ -405,7 +426,7 @@ NetStream *netstream_open(const wchar_t *url, int ytdlp, int maxRes, int track, 
     }
     LOGI(L"video: streaming %ls%ls (%.0f MB, RAM %d MB: start %d + ahead %d MB%ls), started in %.0f ms", track ? L"sound of " : L"",
          url, n->size / 1048576.0, (int)SP_MIN((int64_t)n->slotCount, chunks) * (NS_CHUNK >> 20), n->head * (NS_CHUNK >> 20), n->ahead * (NS_CHUNK >> 20),
-         !ytdlp ? L"" : cached ? L", saved address" : L", via yt-dlp", time_ms() - t0);
+         n->torrent ? L", via rqbit" : !ytdlp ? L"" : cached ? L", saved address" : L", via yt-dlp", time_ms() - t0);
     return n;
 }
 
@@ -452,6 +473,7 @@ void netstream_close(NetStream *n)
     if (n->conn) WinHttpCloseHandle(n->conn);
     if (n->session) WinHttpCloseHandle(n->session);
     if (n->stopEvent) CloseHandle(n->stopEvent);
+    if (n->torrent) torrent_close(n->page);
     free(n->yt);
     free(n);
 }

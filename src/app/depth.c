@@ -77,6 +77,11 @@
 #define UPS_URL      L"https://huggingface.co/Heliosoph/realesrgan-onnx/resolve/main/realesr-general-x4v3.onnx"
 #define UPS_SIZE     ((int64_t)4871181)
 #define UPS_SHA      "09b757accd747d7e423c1d352b3e8f23e77cc5742d04bae958d4eb8082b76fa4"
+/* The Store's adult filter (adult_filter.c, depth_infer.c's adult_infer_main): ViT-Base at 384 px, Apache-2.0, trained on
+ * photos and drawings; its 8-bit export (dynamic quantisation), run on the CPU. */
+#define ADULT_URL    L"https://huggingface.co/AdamCodd/vit-base-nsfw-detector/resolve/main/onnx/model_quantized.onnx"
+#define ADULT_SIZE   ((int64_t)88500985)
+#define ADULT_SHA    "432763a6899ebc418c55f784b98f90565e5fc694c778d2ffcb0294b12f6a7404"
 #define INFER_MS     (15 * 60 * 1000)          /* a picture */
 #define VIDEO_MS     (6 * 60 * 60 * 1000)      /* a whole video on a slow machine */
 
@@ -129,7 +134,7 @@ typedef struct DepthJob {
     wchar_t id[SP_ID_LEN];          /* wallpaper to convert; empty: only fetch the files */
     wchar_t source[SP_MAX_PATH];    /* its picture or video */
     int     model;                  /* k_models */
-    int     fetchKind;              /* 0: depth model, 1: motion model, 2: upscale model */
+    int     fetchKind;              /* 0: depth model, 1: motion model, 2: upscale model, 3: upscaled video, 4: adult filter */
     int     video;
     wchar_t dir[SP_MAX_PATH];       /* <data>\depth\<id> */
     HANDLE  cancel;                 /* manual-reset event */
@@ -646,6 +651,24 @@ void depth_motion_model_delete(void)
     RemoveDirectoryW(dir);
 }
 
+void adult_model_file(wchar_t *out, size_t cap) { in_depth(out, cap, L"models\\adult\\model.onnx"); }
+
+BOOL adult_model_ready(void)
+{
+    wchar_t file[SP_MAX_PATH];
+    adult_model_file(file, SP_COUNTOF(file));
+    return file_is(file, ADULT_SIZE, NULL) && depth_runtime_ready();
+}
+
+static void adult_model_delete(void)
+{
+    wchar_t file[SP_MAX_PATH], dir[SP_MAX_PATH];
+    adult_model_file(file, SP_COUNTOF(file));
+    DeleteFileW(file);
+    path_dirname(dir, SP_COUNTOF(dir), file);
+    RemoveDirectoryW(dir);
+}
+
 void depth_upscale_model(wchar_t *out, size_t cap)
 {
     in_depth(out, cap, L"models\\upscale\\model.onnx");
@@ -729,7 +752,9 @@ static const struct {
     { L"da3-large", L"Depth Anything 3 Large", L"Heavyweight, high-accuracy depth", 5, 1093118 + 1381741568 },
     { L"motion",    L"ADE20K Motion Regions",  L"Segments sky, water, and plants", -1, SEG_SIZE },
     { L"upscale",   L"Real-ESRGAN Upscaling",  L"Deblurs and sharpens videos & images", -2, UPS_SIZE },
+    { L"adult",     L"Adult filter",           L"Hides adult wallpapers in the Store", -3, ADULT_SIZE },
 };
+#define MGR_ADULT 8
 
 int model_mgr_count(void)
 {
@@ -743,6 +768,7 @@ BOOL model_mgr_ready(int index)
     if (di >= 0) return depth_model_ready(di);
     if (di == -1) return depth_motion_model_ready();
     if (di == -2) return upscale_model_ready();
+    if (di == -3) return adult_model_ready();
     return FALSE;
 }
 
@@ -758,6 +784,7 @@ int model_mgr_downloading_index(void)
     if (!g_job) return -1;
     if (g_job->fetchKind == 1) return 6;
     if (g_job->fetchKind == 2) return 7;
+    if (g_job->fetchKind == 4) return MGR_ADULT;
     if (g_job->fetchKind == 0 && !g_job->id[0] && !g_job->outFile[0]) {
         for (int i = 0; i < 6; i++) {
             if (k_mgrModels[i].depthIdx == g_job->model) return i;
@@ -795,6 +822,8 @@ BOOL model_mgr_download(int index)
         j->fetchKind = 1;
     } else if (di == -2) {
         j->fetchKind = 2;
+    } else if (di == -3) {
+        j->fetchKind = 4;
     }
     AcquireSRWLockExclusive(&g_lock);
     g_state.busy = 1;
@@ -821,6 +850,8 @@ BOOL model_mgr_download(int index)
     ui_on_status();
     return TRUE;
 }
+
+BOOL adult_model_fetch(void) { return model_mgr_download(MGR_ADULT); }
 
 BOOL depth_upscale_video_start(const WallpaperEntry *e)
 {
@@ -882,6 +913,7 @@ BOOL model_mgr_delete(int index)
     if (di >= 0) depth_model_delete(di);
     else if (di == -1) depth_motion_model_delete();
     else if (di == -2) upscale_model_delete();
+    else if (di == -3) adult_model_delete();
     if (model_mgr_ready(index)) return FALSE;      /* a failed filesystem delete must not be reported as success */
 
     if (di >= 0 && str_ieq(g_app.cfg.s.depthModel, k_mgrModels[index].key)) {
@@ -1314,6 +1346,16 @@ static void run(DepthJob *j)
         if (!j->ok && !cancelled(j)) fail(j, j->error[0] ? j->error : L"Downloading upscaling model failed.");
         return;
     }
+    if (j->fetchKind == 4) {
+        wchar_t file[SP_MAX_PATH], dir[SP_MAX_PATH];
+        adult_model_file(file, SP_COUNTOF(file));
+        path_dirname(dir, SP_COUNTOF(dir), file);
+        dir_create_recursive(dir);
+        j->ok = ensure_runtime(j) &&
+                (file_is(file, ADULT_SIZE, ADULT_SHA) || download(j, L"Downloading the adult filter", ADULT_URL, ADULT_SIZE, ADULT_SHA, file));
+        if (!j->ok && !cancelled(j)) fail(j, j->error[0] ? j->error : L"Downloading the adult filter failed.");
+        return;
+    }
     if (j->fetchKind == 3) {
         wchar_t tmp[SP_MAX_PATH], cmd[2400];
         DWORD code = 1;
@@ -1615,17 +1657,19 @@ void depth_on_event(WPARAM wp, LPARAM lp)
     wchar_t text[400] = L"";
     int cachedVideo = j->fetchKind == 3;
     int ok = j->ok && (cachedVideo || !j->id[0] || convert(j, text, SP_COUNTOF(text)));
-    int upscaleDownload = j->fetchKind == 2;
+    int upscaleDownload = j->fetchKind == 2, adultDownload = j->fetchKind == 4;
     int stopped = !ok && WaitForSingleObject(j->cancel, 0) == WAIT_OBJECT_0;
     if (ok && j->outFile[0]) str_copy(text, SP_COUNTOF(text), L"The background now has depth.");
     else if (ok && j->fetchKind == 1) str_copy(text, SP_COUNTOF(text), L"Motion model is ready.");
     else if (ok && j->fetchKind == 2) str_copy(text, SP_COUNTOF(text), L"Upscaling model is ready.");
+    else if (adultDownload) text[0] = 0;          /* the Store shows how it went */
     else if (ok && cachedVideo) {
         WallpaperEntry *e = config_find(&g_app.cfg, j->id);
         str_printf(text, SP_COUNTOF(text), L"Real-ESRGAN cache is ready for '%ls'.", e ? e->name : L"the video");
     }
     else if (ok && !j->id[0]) str_copy(text, SP_COUNTOF(text), L"Interactive images are ready.");
-    if (ok && text[0] && (!j->autoStart || !j->id[0])) app_notice(NOTICE_INFO, L"%ls", text);
+    if (adultDownload) adult_on_fetched(ok, stopped ? L"Cancelled." : j->error);
+    else if (ok && text[0] && (!j->autoStart || !j->id[0])) app_notice(NOTICE_INFO, L"%ls", text);
     else if (!ok && !stopped) {
         LOGW(L"depth: failed: %ls", j->error);
         app_notice(NOTICE_ERROR, L"%ls", j->error[0] ? j->error : L"Making the wallpaper cooler failed.");

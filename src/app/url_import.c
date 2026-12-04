@@ -6,7 +6,8 @@
  *     them apart (YouTube above 360p), read in byte ranges into RAM (renderer/video/video_stream.c; a
  *     video that fits is held whole in RAM). Nothing is saved. A direct link to a server without byte
  *     ranges, or a page whose video can't be read in ranges (and is short), is downloaded instead;
- *   - a page without a video: a live web wallpaper (the existing WebView2 renderer).
+ *   - a page without a video: a live web wallpaper (the existing WebView2 renderer);
+ *   - a magnet link: its largest video, streamed through rqbit (common/torrent.c) like a web video; Download saves it.
  * "Download" saves any video in the best quality at once, "Web page" always shows the page. AV1 and HDR
  * are avoided (common/ytdlp.c), so the hardware-decoding video renderer plays it. Downloads live in <data>\downloads and are deleted with their library entry;
  * nothing is sent with a request but the address (no cookies, no sign-in). */
@@ -17,6 +18,7 @@
 #include "../common/paths.h"
 #include "../common/webfetch.h"
 #include "../common/ytdlp.h"
+#include "../common/torrent.h"
 #include <winhttp.h>
 #include <shlwapi.h>
 #include <stdlib.h>
@@ -477,6 +479,71 @@ static void fetch_thumb(UrlJob *j, const wchar_t *url)
     http_close(g);
 }
 
+/* ---------------------------------------------------------------- magnet links */
+
+static int rqbit_progress(void *ctx, int64_t done, int64_t total)
+{
+    UrlJob *j = (UrlJob *)ctx;
+    progress(j, L"Getting torrent support (rqbit, once)", done, total);
+    return !cancelled(j);
+}
+
+static void run_torrent(UrlJob *j)
+{
+    wchar_t why[300] = L"", exe[SP_MAX_PATH], addr[200], ext[16], stem[128];
+    TorrentInfo ti;
+    if (j->mode == URLMODE_PAGE) {
+        fail(j, L"A magnet link has no page to show. Choose Automatic or Download.");
+        return;
+    }
+    if (!torrent_tool(exe, SP_COUNTOF(exe))) {
+        stage(j, L"Getting torrent support (rqbit, once)…");
+        if (!torrent_tool_install(rqbit_progress, j, why, SP_COUNTOF(why))) {
+            fail(j, why[0] ? why : L"Torrent support could not be installed.");
+            return;
+        }
+        LOGI(L"url import: installed %ls", k_rqbit.name);
+    }
+    if (cancelled(j)) {
+        j->result = RES_CANCELLED;
+        return;
+    }
+    stage(j, L"Asking peers for the torrent…");
+    if (j->mode != URLMODE_DOWNLOAD) {             /* streamed: the engine adds it when it plays */
+        if (!torrent_inspect(j->url, &ti, why, SP_COUNTOF(why))) {
+            fail(j, why);
+        } else {
+            str_copy(j->path, SP_COUNTOF(j->path), j->url);
+            path_stem(j->title, SP_COUNTOF(j->title), ti.fileName);
+            j->flags = WPFLAG_URL;
+            j->result = RES_STREAM;
+            LOGI(L"url import: streams torrent '%ls' (%ls, %.0f MB)", ti.name, ti.fileName, ti.size / 1048576.0);
+        }
+        torrent_shutdown();
+        return;
+    }
+    if (!torrent_open(j->url, addr, SP_COUNTOF(addr), &ti, why, SP_COUNTOF(why))) {
+        fail(j, why);
+        torrent_shutdown();
+        return;
+    }
+    HttpGet *g = http_open(addr, 1, why, SP_COUNTOF(why));
+    if (g && http_status(g) == 200) {
+        wchar_t raw[128];
+        str_copy(ext, SP_COUNTOF(ext), path_ext(ti.fileName));
+        path_stem(raw, SP_COUNTOF(raw), ti.fileName);
+        file_safe(j->name[0] ? j->name : raw, stem, SP_COUNTOF(stem));
+        str_copy(j->title, SP_COUNTOF(j->title), stem);
+        stage(j, L"Downloading the torrent's video…");
+        download_direct(j, g, stem[0] ? stem : L"torrent", ext);
+    } else {
+        fail(j, why[0] ? why : L"The torrent's video could not be read.");
+    }
+    http_close(g);
+    torrent_close(j->url);
+    torrent_shutdown();
+}
+
 /* ---------------------------------------------------------------- the job */
 
 static void run_video_page(UrlJob *j, int isPage, const wchar_t *pageTitle)
@@ -561,6 +628,10 @@ static void run(UrlJob *j)
     clean_partial();
     if (!dir_create_recursive(partial)) {
         fail(j, L"Could not create the downloads folder.");
+        return;
+    }
+    if (torrent_is_magnet(j->url)) {
+        run_torrent(j);
         return;
     }
 
@@ -741,6 +812,16 @@ static BOOL normalize_url(const wchar_t *in, wchar_t *out, size_t cap, wchar_t *
         str_copy(why, whyCap, L"That is a local file. Use Import instead.");
         return FALSE;
     }
+    if (torrent_is_magnet(s)) {                    /* nothing to fix up: rqbit reads it as it is */
+        for (wchar_t *c = s; *c; c++) {
+            if (*c <= 32 || *c == L'"' || *c == 127) {
+                str_copy(why, whyCap, L"A link can't contain spaces or quotes.");
+                return FALSE;
+            }
+        }
+        str_copy(out, cap, s);
+        return TRUE;
+    }
     for (wchar_t *c = s; *c; c++) {
         if (*c == L'\\') *c = L'/';                /* as browsers do; also keeps the command line well-formed */
         if (*c <= 32 || *c == L'"' || *c == 127) {
@@ -750,7 +831,7 @@ static BOOL normalize_url(const wchar_t *in, wchar_t *out, size_t cap, wchar_t *
     }
     for (size_t i = 0; i < SP_COUNTOF(refused); i++) {
         if (str_istarts(s, refused[i]) || (!wallpaper_is_url(s) && wcsstr(s, L"://"))) {
-            str_copy(why, whyCap, L"Only http:// and https:// links can be imported.");
+            str_copy(why, whyCap, L"Only http://, https:// and magnet links can be imported.");
             return FALSE;
         }
     }

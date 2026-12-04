@@ -185,6 +185,7 @@ typedef struct StoreItem {
     int          preview, detail, dl;  /* STORE_*: preview, page read; STOREDL_IDLE, _WAIT (page first) or _FAILED */
     int          previewBig;           /* the preview is the site's larger crop */
     int          hashed, dupOf;        /* hash: of the preview; dupOf: 1 + index of the better copy it folds into */
+    int          adult;                /* ADULT_*: the adult filter's verdict on its preview (adult_filter.c) */
     uint64_t     hash;
     StoreVariant var[STORE_VARIANTS];  /* the files it comes in */
     int          varCount;
@@ -200,6 +201,7 @@ typedef struct StoreState {
     int        more;                   /* a site has another page */
     int        failed;                 /* nothing came and every site failed: error says why */
     wchar_t    error[200];
+    wchar_t    notice[300];            /* the adult filter isn't ready: why previews wait ("" none) */
 } StoreState;
 const StoreState *store_get(void);
 const wchar_t *store_source_name(int source);
@@ -375,3 +377,20 @@ void samples_on_event(WPARAM wp, LPARAM lp);           /* WM_SP_SAMPLES */
 void samples_shutdown(void);
 enum { DEPTH_AUTO = 0, DEPTH_CPU = 1, DEPTH_BENCH = 2, DEPTH_CRASHED = 3 };   /* which processor: see depth_infer.c */
 int  depth_infer_main(const wchar_t *image, const wchar_t *dir, int mode, int wantPng, const wchar_t *model, int video, HWND notify);   /* ScreenPlus.exe --depth */
+int  adult_infer_main(void);                              /* ScreenPlus.exe --adult-filter: depth_infer.c */
+
+/* Store adult filter (adult_filter.c): every Store preview is classified before its card shows it; flagged cards
+ * are hidden. The model is depth.c's "adult" (downloaded the first time the Store needs it). */
+#define ADULT_THRESHOLD 0.35f                              /* at or above: hidden (a miss costs more than a hidden card) */
+enum { ADULT_UNKNOWN = 0, ADULT_CLEAN = 1, ADULT_FLAGGED = 2 };
+void adult_model_file(wchar_t *out, size_t cap);
+BOOL adult_model_ready(void);                             /* model and ONNX Runtime both verified */
+BOOL adult_model_fetch(void);                             /* starts the download through the model manager */
+void adult_check(uint32_t key, const wchar_t *picture);   /* answer: WM_SP_STORE wParam 1, lParam an AdultVerdict */
+typedef struct AdultVerdict { uint32_t key; int verdict; } AdultVerdict;   /* ADULT_*; freed by the receiver */
+void adult_on_fetched(int ok, const wchar_t *error);      /* depth.c: the model download ended */
+const wchar_t *adult_status(void);                        /* "" working, else why the Store waits */
+void adult_resume(void);                                  /* WM_SP_STORE wParam 2: the queue goes on */
+void adult_retry(void);                                   /* after a failed download or start */
+void adult_forget(void);                                  /* the setting went off */
+void adult_shutdown(void);

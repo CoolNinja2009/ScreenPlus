@@ -808,7 +808,7 @@ static int fk_keyword(const char *a, const char *b, const char *tok)
 }
 
 /* <p … class="wallpapers__item" ><meta itemprop="keywords" content="…, 8K, 5K, …"> … <a title="Title Wallpaper" …
- * href="/<category>/<slug>-<id>.html"> … </p>; ref: <category>/<slug>-<id>, media: id. Only the keywords hint at the
+ * href="/<category>/<slug>-<id>.html"> … </p>; ref: <category>/<slug>-<id>, media: id, extra: the thumbnail's type. Only the keywords hint at the
  * resolution (8K / 5K); the page says the rest. A search with no results says so (class="search-none"). */
 static void fk_parse(const StoreQuery *q, int page, const char *tag, const char *html, int len, StoreList *out)
 {
@@ -831,6 +831,7 @@ static void fk_parse(const StoreQuery *q, int page, const char *tag, const char 
             if (it) {
                 copy_of(hv + 1, he - 5, it->ref, sizeof it->ref);
                 copy_of(id, he - 5, it->media, sizeof it->media);
+                strcpy_s(it->extra, sizeof it->extra, find(p, ce, ".png\"") || find(p, ce, ".png ") ? "png" : "jpg");
                 if (te - t > 10 && !memcmp(te - 10, " Wallpaper", 10)) te -= 10;
                 text_of(t, te, it->title, SP_COUNTOF(it->title));
                 if (kw && fk_keyword(kw, kwe, "8K")) str_copy(it->badge, SP_COUNTOF(it->badge), L"8K");
@@ -888,8 +889,8 @@ static int fk_detail(const char *html, int len, StoreItem *it)
 
 static void fk_preview(const StoreItem *it, int big, int webp, wchar_t *url, size_t cap)
 {
-    (void)webp;                                     /* 400x225, or 800x450 for big */
-    str_printf(url, cap, FK L"/images/walls/%hs/%hs.jpg", big ? "thumbs_2t" : "thumbs", it->media);
+    (void)webp;                                     /* 400x225, or 800x450 for big; .png where the original is one */
+    str_printf(url, cap, FK L"/images/walls/%hs/%hs.%hs", big ? "thumbs_2t" : "thumbs", it->media, it->extra[0] ? it->extra : "jpg");
 }
 
 static BOOL fk_file(const StoreItem *it, const StoreVariant *v, wchar_t *url, size_t cap)
