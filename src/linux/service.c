@@ -664,11 +664,18 @@ static void crawl_pump(int ms)
     run_messages();
 }
 
-static void crawl_settle(int maxMs)                 /* until no page is loading */
+static void crawl_settle(int maxMs)                 /* until no page is loading, or no new card for 20 s */
 {
-    double end = time_ms() + maxMs;
+    double end = time_ms() + maxMs, quiet = time_ms() + 20000;
+    int seen = store_get()->count;
     crawl_pump(200);
-    while (store_get()->loading && time_ms() < end) crawl_pump(200);
+    while (store_get()->loading && time_ms() < end && time_ms() < quiet) {   /* a site that never answers holds no one up */
+        crawl_pump(200);
+        if (store_get()->count != seen) {
+            seen = store_get()->count;
+            quiet = time_ms() + 20000;
+        }
+    }
 }
 
 static int crawl_previews(void)                     /* every card's preview, WAIT_MAX at a time; returns how many loaded */
