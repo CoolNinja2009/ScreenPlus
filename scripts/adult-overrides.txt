@@ -1,0 +1,3 @@
+# Store adult filter: verdicts that win over the model's (scripts/adult-judge.py). One card per line:
+# <key hex> clean|adult   # what it is
+# The key is the card's identity (store.c item_key: its site and page), as `screenplus --store-crawl` prints it.

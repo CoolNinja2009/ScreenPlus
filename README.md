@@ -143,7 +143,7 @@ MIT, see [LICENSE](LICENSE). Third-party components are listed in [THIRD_PARTY_N
 - [WebView2 SDK](https://developer.microsoft.com/microsoft-edge/webview2/) (BSD-3-Clause)
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) and [QuickJS-NG](https://github.com/quickjs-ng/quickjs) (MIT), optional
 - [rqbit](https://github.com/ikatson/rqbit) (Apache-2.0), downloaded the first time a magnet link is used
-- [vit-base-nsfw-detector](https://huggingface.co/AdamCodd/vit-base-nsfw-detector) (Apache-2.0), the Store's adult filter
+- [Freepik nsfw_image_detector](https://huggingface.co/Freepik/nsfw_image_detector) (MIT), the Store's adult filter
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) and the depth models, downloaded when first picked:
   Depth Anything V2 Small (Apache-2.0), Base and Large (CC BY-NC 4.0); Depth Anything 3 (Apache-2.0); UperNet
   ConvNeXt-Tiny for motion (MIT)

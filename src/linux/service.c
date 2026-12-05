@@ -642,6 +642,110 @@ static void serve_client(int fd)
     close(fd);
 }
 
+/* ------------------------------------------------------------------ crawl */
+
+/* `screenplus --store-crawl <out.tsv> <rounds> [search ...]`: the adult filter's crawl (scripts/adult-crawl.sh, a
+ * scheduled GitLab job; never on users' machines). No desktop, socket or window: the Store's own sites and cards, the
+ * latest listing (or each search given), <rounds> rounds each, every preview fetched. One line per card with a preview:
+ * "<key hex>\t<site>\t<preview file>\t<title>". The script judges the pictures. */
+static void crawl_pump(int ms)
+{
+    struct pollfd pf[2] = { { g_wake[0], POLLIN, 0 }, { g_child[0], POLLIN, 0 } };
+    if (poll(pf, 2, ms) > 0) {
+        if (pf[0].revents & POLLIN) {
+            char drain[256];
+            if (read(g_wake[0], drain, sizeof drain) < 0) {}
+        }
+        if (pf[1].revents & POLLIN) {
+            Msg m;
+            if (read(g_child[0], &m, sizeof m) == (ssize_t)sizeof m) PostMessageW(NULL, m.msg, m.wp, m.lp);
+        }
+    }
+    run_messages();
+}
+
+static void crawl_settle(int maxMs)                 /* until no page is loading */
+{
+    double end = time_ms() + maxMs;
+    crawl_pump(200);
+    while (store_get()->loading && time_ms() < end) crawl_pump(200);
+}
+
+static int crawl_previews(void)                     /* every card's preview, WAIT_MAX at a time; returns how many loaded */
+{
+    const StoreState *s = store_get();
+    int n = s->count, done = 0;
+    for (int i = 0; i < n; i += 40) {
+        int to = SP_MIN(n, i + 40);
+        for (int k = i; k < to; k++) store_want(k, 480, 0);
+        double end = time_ms() + 60000;
+        for (;;) {
+            int busy = 0;
+            s = store_get();
+            for (int k = i; k < to; k++) busy += s->items[k].preview == STORE_LOADING;
+            if (!busy || time_ms() > end) break;
+            crawl_pump(200);
+        }
+    }
+    s = store_get();
+    for (int k = 0; k < n; k++) done += s->items[k].preview == STORE_READY;
+    return done;
+}
+
+int store_crawl_main(int argc, char **argv)
+{
+    if (argc < 4) {
+        fprintf(stderr, "usage: screenplus --store-crawl <out.tsv> <rounds> [search ...]\n");
+        return 2;
+    }
+    paths_init();
+    log_init(L"crawl");
+    if (pipe2(g_wake, O_CLOEXEC | O_NONBLOCK) || pipe(g_child)) return 1;
+    fcntl(g_child[0], F_SETFD, FD_CLOEXEC);
+    g_app.shellWnd = (HWND)(intptr_t)g_child[1];
+    signal(SIGPIPE, SIG_IGN);
+    config_load(&g_app.cfg, paths_config());
+    g_app.cfg.s.adultFilter = 0;                    /* previews as they come: the crawl is the judge */
+    FILE *out = fopen(argv[2], "w");
+    if (!out) return 1;
+    int rounds = SP_MAX(1, atoi(argv[3])), lines = 0;
+    store_open();
+    for (int qi = argc > 4 ? 4 : 3; qi < argc; qi++) {   /* qi 3: the latest (no searches given); else each search */
+        if (qi > 3) {
+            wchar_t *w = wide_from_utf8(argv[qi], (int)strlen(argv[qi]));
+            store_search(w ? w : L"");
+            free(w);
+        }
+        crawl_settle(120000);
+        for (int r = 1; r < rounds; r++) {
+            store_more();
+            crawl_settle(120000);
+        }
+        int got = crawl_previews();
+        const StoreState *s = store_get();
+        for (int i = 0; i < s->count; i++) {
+            WallpaperEntry e;
+            const StoreItem *it = &s->items[i];
+            if (it->preview != STORE_READY || !store_preview_entry(i, &e)) continue;
+            char *p = utf8_from_wide(e.path, NULL), *t = utf8_from_wide(it->title, NULL), *src = utf8_from_wide(store_source_name(it->source), NULL);
+            for (char *c = t; c && *c; c++) if (*c == '\t' || *c == '\n' || *c == '\r') *c = ' ';
+            if (p && t && src) {
+                fprintf(out, "%08x\t%s\t%s\t%s\n", it->key, src, p, t);
+                lines++;
+            }
+            free(p);
+            free(t);
+            free(src);
+        }
+        fprintf(stderr, "crawl: '%s': %d cards, %d previews\n", qi > 3 ? argv[qi] : "", s->count, got);
+    }
+    fclose(out);
+    store_shutdown();
+    log_shutdown();
+    fprintf(stderr, "crawl: %d lines\n", lines);
+    return 0;
+}
+
 int g_startupLaunch;
 
 int service_main(void)
@@ -687,6 +791,7 @@ int service_main(void)
     LOGI(L"service started (%s)", desktop_name(g_desk));
 
     depth_refresh_pages();
+    adult_cleanup();
     depth_auto_all(FALSE);
     update_init();
     samples_init();

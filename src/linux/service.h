@@ -3,6 +3,7 @@
 
 extern int g_startupLaunch;                /* --startup: the session started us */
 int  service_main(void);                  /* `screenplus --daemon`; returns the exit code */
+int  store_crawl_main(int argc, char **argv); /* `screenplus --store-crawl`: the adult filter's crawl (CI only) */
 int  cli_main(int argc, char **argv);     /* everything else */
 int  sp_autostart_set(int on);            /* ~/.config/autostart/screenplus.desktop */
 int  sp_autostart_get(void);

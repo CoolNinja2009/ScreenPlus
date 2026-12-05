@@ -58,11 +58,11 @@ Used only for magnet links. The unmodified official release binary is run as a s
 `921061a82ee6a6b26754c6367886b5b6b4ce5916d3edd5db79c6cd5f2c23499f`; Copyright 2021 Igor Katson, Apache License 2.0).
 Screen+ refuses any file that does not match these checksums.
 
-## vit-base-nsfw-detector — Apache-2.0 (optional, downloaded on request)
+## Freepik nsfw_image_detector — MIT (optional, downloaded on request)
 
-The Store's adult filter: `onnx/model_quantized.onnx` from <https://huggingface.co/AdamCodd/vit-base-nsfw-detector>
-(SHA-256 `432763a6899ebc418c55f784b98f90565e5fc694c778d2ffcb0294b12f6a7404`; fine-tuned from google/vit-base-patch16-384
-by AdamCodd, Apache License 2.0), run with ONNX Runtime below.
+The Store's adult filter: an ONNX export of <https://huggingface.co/Freepik/nsfw_image_detector> (EVA-02 Base, Copyright
+2025 Freepik Company S.L., MIT License), downloaded from <https://huggingface.co/Cool2009/nsfw-image-detector-onnx>
+(`model.onnx`, SHA-256 `8cd4ea30f9b38a89110f855d9adc708b25e039ed19a4445cb734d5335280bed2`), run with ONNX Runtime below.
 
 ## ONNX Runtime 1.24.4 (DirectML build) — MIT; Depth Anything V2 Small — Apache-2.0 (optional, downloaded on request)
 

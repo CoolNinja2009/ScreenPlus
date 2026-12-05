@@ -351,6 +351,8 @@ static const wchar_t k_help[] =
     L"  paths                                  where Screen+ keeps its data, config and logs\n"
     L"  path [add | remove]                    put screenplus on your PATH (current user)\n"
     L"  tools [install | remove]               yt-dlp + QuickJS-NG for importing videos from web links\n"
+    L"  store [search <words> | more | get <n>]   the Store: list, search, download\n"
+    L"  store adult [model download | model delete]   the adult filter's list; the optional model judges pictures it lacks\n"
     L"  samples install                        the sample wallpapers besides Singularity, Koi Pond and Aurora (setup's optional download)\n"
     L"  samples [check | update | status]      which downloaded samples changed in the latest release; update: replace them\n"
     L"  vcredist [install]                     the Microsoft Visual C++ runtime that Make wallpaper cooler needs\n"
@@ -370,7 +372,7 @@ static const wchar_t k_help[] =
 static int cmd_help(const wchar_t *topic)
 {
     if (!topic || !topic[0]) {
-        out(L"%ls", k_help);
+        if (!g_quiet) write_to(g_out, g_outCon, k_help, wcslen(k_help));   /* whole: out() stops at 4096 characters */
         return EXIT_OK;
     }
     /* help <command>: the lines that document it (and their continuation lines) */

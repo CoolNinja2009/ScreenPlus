@@ -381,8 +381,8 @@ int  adult_infer_main(void);                              /* ScreenPlus.exe --ad
 
 /* Store adult filter (adult_filter.c): every Store preview is classified before its card shows it; flagged cards
  * are hidden. The model is depth.c's "adult" (downloaded the first time the Store needs it). */
-#define ADULT_THRESHOLD 0.35f                              /* at or above: hidden (a miss costs more than a hidden card) */
-enum { ADULT_UNKNOWN = 0, ADULT_CLEAN = 1, ADULT_FLAGGED = 2 };
+#define ADULT_THRESHOLD 0.12f                              /* at or above: hidden (a miss costs more than a hidden card); safe Store art scores < 0.04 */
+enum { ADULT_UNKNOWN = 0, ADULT_CLEAN = 1, ADULT_FLAGGED = 2, ADULT_UNLISTED = 3 };   /* UNLISTED: not in the list, hidden */
 void adult_model_file(wchar_t *out, size_t cap);
 BOOL adult_model_ready(void);                             /* model and ONNX Runtime both verified */
 BOOL adult_model_fetch(void);                             /* starts the download through the model manager */
@@ -390,6 +390,11 @@ void adult_check(uint32_t key, const wchar_t *picture);   /* answer: WM_SP_STORE
 typedef struct AdultVerdict { uint32_t key; int verdict; } AdultVerdict;   /* ADULT_*; freed by the receiver */
 void adult_on_fetched(int ok, const wchar_t *error);      /* depth.c: the model download ended */
 const wchar_t *adult_status(void);                        /* "" working, else why the Store waits */
+int  adult_title(const wchar_t *title);                    /* the title says it is adult */
+int  adult_list_count(void);                              /* pictures in the downloaded list */
+BOOL adult_model_remove(void);                            /* the model manager's delete */
+void adult_cleanup(void);                                 /* at start: the model nobody chose goes */
+int  adult_on_list(int ok);                               /* WM_SP_STORE 3: the list download ended */
 void adult_resume(void);                                  /* WM_SP_STORE wParam 2: the queue goes on */
 void adult_retry(void);                                   /* after a failed download or start */
 void adult_forget(void);                                  /* the setting went off */

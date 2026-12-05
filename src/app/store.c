@@ -626,7 +626,7 @@ static int blocked(const StoreItem *it)
 
 static int shown(const StoreItem *it)
 {
-    if (it->dupOf || blocked(it) || (g_adultOn && it->adult == ADULT_FLAGGED)) return 0;
+    if (it->dupOf || blocked(it) || (g_adultOn && (it->adult == ADULT_FLAGGED || it->adult == ADULT_UNLISTED || adult_title(it->title)))) return 0;
     if (S.filter[SF_KIND] && it->kind != S.filter[SF_KIND]) return 0;
     if (S.filter[SF_SOURCE] && it->source != S.filter[SF_SOURCE] - 1) return 0;
     int64_t px = pixels(it), need = (int64_t)k_resMin[g_query.res][0] * k_resMin[g_query.res][1];
@@ -1141,14 +1141,27 @@ void store_on_event(WPARAM wp, LPARAM lp)
         if (it && it->preview == STORE_LOADING && it->adult == ADULT_UNKNOWN) {
             it->adult = v->verdict;
             it->preview = v->verdict == ADULT_UNKNOWN ? STORE_NONE : STORE_READY;   /* unknown: asked again near the screen */
-            if (v->verdict == ADULT_FLAGGED) rebuild_view();
+            if (v->verdict == ADULT_FLAGGED || v->verdict == ADULT_UNLISTED) rebuild_view();
         }
         free(v);
         ui_on_status();
         return;
     }
-    if (wp == 2) {                             /* the filter's state changed: the queue goes on */
-        adult_resume();
+    if (wp == 2 || wp == 3) {                  /* the filter's state changed (3: the list download ended) */
+        AdultVerdict *v = (AdultVerdict *)lp;
+        int fresh = wp == 3 ? adult_on_list(v && v->verdict) : 1;
+        free(v);
+        if (wp == 2) adult_resume();
+        if (fresh && g_adultOn) {              /* cards the list didn't know: asked again */
+            int any = 0;
+            for (int i = 0; i < S.count; i++)
+                if (S.items[i].adult == ADULT_UNLISTED) {
+                    S.items[i].adult = ADULT_UNKNOWN;
+                    S.items[i].preview = STORE_NONE;
+                    any = 1;
+                }
+            if (any) rebuild_view();
+        }
         ui_on_status();
         return;
     }

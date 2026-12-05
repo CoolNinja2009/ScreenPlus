@@ -57,6 +57,7 @@ static const char k_help[] =
     "  apply --default -d N   That display back to the wallpaper for every display\n"
     "  mode [independent|duplicate|span]\n"
     "  store [search <words> | more | get <n>]   The Store: list, search, download\n"
+    "  store adult [model download | model delete]   the adult filter's list; the optional model judges pictures it lacks\n"
     "  sharp [agree|licence|file.onnx] SHARP for Make wallpaper cooler (agree: accept Apple's licence, then it downloads; or your own .onnx)\n"
     "\n"
     "Playback\n"
@@ -500,6 +501,7 @@ int main(int argc, char **argv)
         g_startupLaunch = argc > 2 && !strcmp(argv[2], "--startup");
         return service_main();
     }
+    if (argc > 1 && !strcmp(argv[1], "--store-crawl")) return store_crawl_main(argc, argv);
     if (argc > 1 && (!strcmp(argv[1], "--depth") || !strcmp(argv[1], "--adult-filter"))) {
         char mod[MAX_PATH];
         paths_init();

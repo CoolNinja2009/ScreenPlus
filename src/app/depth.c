@@ -77,11 +77,12 @@
 #define UPS_URL      L"https://huggingface.co/Heliosoph/realesrgan-onnx/resolve/main/realesr-general-x4v3.onnx"
 #define UPS_SIZE     ((int64_t)4871181)
 #define UPS_SHA      "09b757accd747d7e423c1d352b3e8f23e77cc5742d04bae958d4eb8082b76fa4"
-/* The Store's adult filter (adult_filter.c, depth_infer.c's adult_infer_main): ViT-Base at 384 px, Apache-2.0, trained on
- * photos and drawings; its 8-bit export (dynamic quantisation), run on the CPU. */
-#define ADULT_URL    L"https://huggingface.co/AdamCodd/vit-base-nsfw-detector/resolve/main/onnx/model_quantized.onnx"
-#define ADULT_SIZE   ((int64_t)88500985)
-#define ADULT_SHA    "432763a6899ebc418c55f784b98f90565e5fc694c778d2ffcb0294b12f6a7404"
+/* The Store's adult filter (adult_filter.c, depth_infer.c's adult_infer_main): Freepik's EVA-02 Base at 448 px (MIT), four
+ * levels down to "low" (suggestive), which the earlier binary ViT let through. The user's own FP32 ONNX export, pinned to
+ * its commit; int8 was tried and moved some scores by 0.65. Run on the CPU. */
+#define ADULT_URL    L"https://huggingface.co/Cool2009/nsfw-image-detector-onnx/resolve/d15f76a91137a619c6d8578097a748a0759a02bd/model.onnx"
+#define ADULT_SIZE   ((int64_t)358176008)
+#define ADULT_SHA    "8cd4ea30f9b38a89110f855d9adc708b25e039ed19a4445cb734d5335280bed2"
 #define INFER_MS     (15 * 60 * 1000)          /* a picture */
 #define VIDEO_MS     (6 * 60 * 60 * 1000)      /* a whole video on a slow machine */
 
@@ -852,6 +853,7 @@ BOOL model_mgr_download(int index)
 }
 
 BOOL adult_model_fetch(void) { return model_mgr_download(MGR_ADULT); }
+BOOL adult_model_remove(void) { return model_mgr_delete(MGR_ADULT); }
 
 BOOL depth_upscale_video_start(const WallpaperEntry *e)
 {

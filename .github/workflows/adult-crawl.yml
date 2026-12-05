@@ -1,0 +1,54 @@
+# The Store adult filter's verdict list (scripts/adult-crawl.sh): every 4 hours, or by hand, the newest release's
+# Linux build crawls the Store and the pinned model judges what the list lacks; adult.bin then replaces the asset on the
+# adult-list pre-release (a pre-release, so releases/latest and the updater never see it), which the app downloads
+# (adult_filter.c LIST_URL).
+name: Adult list
+
+on:
+  schedule:
+    - cron: '17 */4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: adult-crawl
+  cancel-in-progress: false
+
+jobs:
+  crawl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: cache
+          key: adult-model-d15f76a
+      - name: The newest release's Linux build
+        id: app
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          gh release download --pattern 'ScreenPlus-*-linux-x86_64.tar.gz' --dir dl
+          tar -xzf dl/*.tar.gz -C dl
+          app=$(ls -d "$PWD"/dl/ScreenPlus-*-linux-x86_64)/screenplus
+          rc=0; "$app" --store-crawl > /dev/null 2>&1 || rc=$?
+          if [ "$rc" != 2 ]; then echo "The newest release has no --store-crawl yet"; echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+      - name: Crawl and judge
+        if: steps.app.outputs.skip != '1'
+        run: |
+          gh release download adult-list --pattern adult.bin --output old.bin 2>/dev/null || true
+          sh scripts/adult-crawl.sh "${{ steps.app.outputs.app }}" "$( [ -f old.bin ] && echo old.bin || echo - )" adult.bin
+      - name: Publish
+        if: steps.app.outputs.skip != '1'
+        run: |
+          if ! gh release view adult-list > /dev/null 2>&1; then
+            gh release create adult-list --prerelease --title "Store adult filter list (CI)" \
+              --notes "Verdicts for the Store's adult filter, rebuilt every 4 hours by .github/workflows/adult-crawl.yml."
+          fi
+          gh release upload adult-list adult.bin --clobber

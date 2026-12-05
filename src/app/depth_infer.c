@@ -1746,12 +1746,13 @@ done:
 
 /* ---------------------------------------------------------------- adult filter (ScreenPlus.exe --adult-filter) */
 
-/* The Store's adult filter (adult_filter.c): a ViT-Base classifier (AdamCodd/vit-base-nsfw-detector, Apache-2.0,
- * trained on photos and drawings) on the CPU. One picture path per line on stdin (UTF-8), one line back on stdout
+/* The Store's adult filter (adult_filter.c): Freepik's nsfw_image_detector (EVA-02 Base, MIT; levels neutral, low, medium,
+ * high) on the CPU. One picture path per line on stdin (UTF-8), one line back on stdout
  * per path: the probability that it is adult, or -1 when it can't be read. The session stays open while the Store
  * sends pictures; EOF ends the process, so the model's memory goes back to the system. Preprocessing follows the
- * model's ViTFeatureExtractor: the whole picture stretched to 384 x 384, (v / 255 - 0.5) / 0.5. */
-#define ADULT_IN 384
+ * model's timm config: the whole picture squashed to 448 x 448, CLIP's mean and std. The score is Freepik's "low or worse",
+ * 1 - P(neutral). */
+#define ADULT_IN 448
 
 static float adult_score(IWICImagingFactory *f, Sess *x, const wchar_t *path)
 {
@@ -1763,15 +1764,18 @@ static float adult_score(IWICImagingFactory *f, Sess *x, const wchar_t *path)
     OrtValue *in = NULL, *res = NULL;
     if (chw) {
         size_t n = (size_t)ADULT_IN * ADULT_IN;
+        static const float mean[3] = { 0.48145466f, 0.4578275f, 0.40821073f }, sd[3] = { 0.26862954f, 0.26130258f, 0.27577711f };
         for (size_t i = 0; i < n; i++)
-            for (int c = 0; c < 3; c++) chw[c * n + i] = rgb[i * 3 + c] / 127.5f - 1.0f;
+            for (int c = 0; c < 3; c++) chw[c * n + i] = (rgb[i * 3 + c] / 255.0f - mean[c]) / sd[c];
         int64_t shape[4] = { 1, 3, ADULT_IN, ADULT_IN };
         ORT(g_o->CreateTensorWithDataAsOrtValue(x->mi, chw, n * 3 * sizeof(float), shape, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &in));
         const char *inName[] = { "pixel_values" }, *outName[] = { "logits" };
         ORT(g_o->Run(x->s, NULL, inName, (const OrtValue *const *)&in, 1, outName, 1, &res));
         float *lg = NULL;
         ORT(g_o->GetTensorMutableData(res, (void **)&lg));
-        score = 1.0f / (1.0f + expf(lg[0] - lg[1]));     /* softmax of two: label 1 is "nsfw" */
+        float top = fmaxf(fmaxf(lg[0], lg[1]), fmaxf(lg[2], lg[3])), sum = 0.0f;
+        for (int k = 0; k < 4; k++) sum += expf(lg[k] - top);
+        score = 1.0f - expf(lg[0] - top) / sum;          /* not neutral */
     }
 done:
     if (res) g_o->ReleaseValue(res);

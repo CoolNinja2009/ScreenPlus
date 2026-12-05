@@ -1063,6 +1063,31 @@ static void look_print(Reply *r, const WallpaperEntry *e, const WallpaperAdjust 
 static void cmd_store(Reply *r, const Req *q)
 {
     const wchar_t *sub = q->argc > 1 ? q->argv[1] : L"";
+    if (str_ieq(sub, L"adult")) {               /* the adult filter's list and the optional model judging here */
+        const wchar_t *act = q->argc > 3 && str_ieq(q->argv[2], L"model") ? q->argv[3] : L"";
+        if (str_ieq(act, L"download")) {
+            if (adult_model_ready()) say(r, L"The adult filter model is already downloaded.\n");
+            else if (adult_model_fetch()) say(r, L"Downloading the adult filter model (358 MB). See: screenplus store adult\n");
+            else fail(r, L"The download could not start. Another depth job may be running.");
+            return;
+        }
+        if (str_ieq(act, L"delete")) {
+            if (adult_model_remove()) say(r, L"The adult filter model is deleted. Pictures the list doesn't know stay hidden.\n");
+            else fail(r, L"Could not delete the adult filter model (it isn't downloaded, or it is in use).");
+            return;
+        }
+        if (q->argc > 2) {
+            fail(r, L"Usage: screenplus store adult [model download | model delete]");
+            return;
+        }
+        int n = adult_list_count();
+        say(r, L"Adult filter: %ls\nList: %d pictures judged%ls\nModel on this PC: %ls\n", g_app.cfg.s.adultFilter ? L"on" : L"off",
+            n, n ? L"" : L" (downloads when the Store opens)",
+            adult_model_ready() ? L"downloaded: pictures the list doesn't know are judged here" : L"not downloaded: pictures the list doesn't know stay hidden");
+        const wchar_t *st = adult_status();
+        if (st[0]) say(r, L"%ls\n", st);
+        return;
+    }
     store_open();
     if (str_ieq(sub, L"search")) {
         store_search(q->argc > 2 ? q->argv[2] : L"");

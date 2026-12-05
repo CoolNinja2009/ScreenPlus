@@ -272,6 +272,7 @@ static void shell_upkeep(void)
     if (g_app.cfg.s.livelyImport)
         library_auto_import_lively(); /* non-interactive: finds newly installed Lively packages */
     library_check_missing();
+    adult_cleanup();                  /* the adult model that downloaded by itself before 2.9.1 */
     depth_auto_all(FALSE);            /* "interactive images": pictures already on the desktop that aren't yet */
     depth_upscale_video_auto();       /* resume any selected video cache that was interrupted by shutdown */
     LOGI(L"library upkeep took %llu ms", GetTickCount64() - t0);
