@@ -353,7 +353,7 @@ static const wchar_t k_help[] =
     L"  tools [install | remove]               yt-dlp + QuickJS-NG for importing videos from web links\n"
     L"  store [search <words> | more | get <n>]   the Store: list, search, download\n"
     L"  store adult [model use <key> | model download | model delete]   the adult filter's models; the chosen one judges every picture\n"
-    L"  samples install                        the sample wallpapers besides Singularity, Koi Pond and Aurora (setup's optional download)\n"
+    L"  samples install                        every sample wallpaper (setup's optional download)\n"
     L"  samples [check | update | status]      which downloaded samples changed in the latest release; update: replace them\n"
     L"  vcredist [install]                     the Microsoft Visual C++ runtime that Make wallpaper cooler needs\n"
     L"  startup [on | off]                     start Screen+ when you sign in (a logon task)\n"
@@ -541,7 +541,7 @@ static int cmd_tools(const wchar_t *sub)
     return EXIT_USAGE;
 }
 
-/* ---- samples: the sample wallpapers besides Singularity, Koi Pond and Aurora, setup's optional download (ticked by default on a
+/* ---- samples: every sample wallpaper (setup's own three too), setup's optional download (ticked by default on a
  * default installation, and on an update when they changed). This release's ScreenPlus-<version>-samples.zip, pinned
  * by size and SHA-256 when it was built (CMakeLists.txt), is unpacked over <program>\samples with Windows' tar.exe;
  * samples.id there (their content, SP_SAMPLES_ID) makes a second run skip it until a sample changes. The app adds
@@ -598,13 +598,11 @@ static int cmd_samples(const wchar_t *sub)
         return EXIT_FAILED;
     }
     /* The samples are programs now (sample_apps.h): a page in a program's own folder goes first, so none of its
-     * files stay behind (setup's own three are setup's to replace), and a program a wallpaper still runs is
-     * renamed out of the way. */
+     * files stay behind, and a program a wallpaper still runs is renamed out of the way. */
     for (int i = 0; i < SP_SAMPLE_APP_COUNT; i++) {
         const SampleApp *s = &k_sample_apps[i];
         wchar_t p[SP_MAX_PATH];
-        if (!wcscmp(s->html, s->name) && wcscmp(s->name, L"Aurora") && wcscmp(s->name, L"Singularity") &&
-            wcscmp(s->name, L"KoiPond") && sample_is_page(dir, s)) {
+        if (!wcscmp(s->html, s->name) && sample_is_page(dir, s)) {
             sample_path(p, SP_COUNTOF(p), dir, s->name, NULL);
             sample_delete_dir(p);
         }
@@ -623,13 +621,14 @@ static int cmd_samples(const wchar_t *sub)
     }
     DeleteFileW(zip);
     if (code != 0) {
+        for (int i = 0; i < SP_SAMPLE_APP_COUNT; i++) sample_settle_aside(dir, &k_sample_apps[i]);
         err(L"%lsThe sample wallpapers could not be unpacked (Windows' tar.exe is needed).%ls\n", c_red(), c_off());
         return EXIT_FAILED;
     }
     for (int i = 0; i < SP_SAMPLE_APP_COUNT; i++) {   /* each page whose program is here now goes */
         const SampleApp *s = &k_sample_apps[i];
         wchar_t p[SP_MAX_PATH];
-        sample_drop_aside(dir, s);
+        sample_settle_aside(dir, s);   /* not sample_drop_aside: a program the zip lacked was deleted (2.9.5) */
         if (wcscmp(s->html, s->name) && sample_has_app(dir, s) && sample_is_page(dir, s)) {
             sample_path(p, SP_COUNTOF(p), dir, s->html, NULL);
             sample_delete_dir(p);

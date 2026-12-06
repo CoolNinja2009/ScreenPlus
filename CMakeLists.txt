@@ -143,13 +143,13 @@ target_link_libraries(ScreenPlus PRIVATE
     d2d1 dwrite d3d11 dxgi dxguid windowscodecs dwmapi shcore uxtheme wtsapi32 powrprof psapi bcrypt ole32 avrt mmdevapi runtimeobject iphlpapi pdh winhttp mfplat mfreadwrite mfuuid
     taskschd winmm)
 
-# Sample wallpapers besides Singularity, Koi Pond and Aurora: setup bundles only those three and, when "Sample wallpapers" is ticked, runs
+# Sample wallpapers: setup bundles Singularity, Koi Pond and Aurora and, when "Sample wallpapers" is ticked, runs
 # `screenplus samples install`, which downloads this release's ScreenPlus-<version>-samples.zip (CI uploads it),
-# pinned by the size and SHA-256 below. Packed at configure time, which reruns when a sample file changes.
+# pinned by the size and SHA-256 below. The zip carries every sample, setup's three too, so a download never misses them
+# (an update or a clean installation has none of setup's). Packed at configure time, which reruns when a sample file changes.
 file(GLOB_RECURSE SAMPLE_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/samples/*")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SAMPLE_FILES})
 file(GLOB SAMPLE_DIRS RELATIVE "${CMAKE_SOURCE_DIR}/samples" "${CMAKE_SOURCE_DIR}/samples/*")
-list(REMOVE_ITEM SAMPLE_DIRS Aurora Singularity KoiPond)
 list(SORT SAMPLE_DIRS)
 set(SAMPLES_ZIP "${CMAKE_BINARY_DIR}/ScreenPlus-${SCREENPLUS_VERSION}-samples.zip")
 string(SHA256 SAMPLES_LIST "${SAMPLE_FILES}")
@@ -180,16 +180,14 @@ set(SAMPLES_UNPACKED 0)
 set(_ids "")
 set(_manifest "")
 foreach(f IN LISTS SAMPLE_FILES)
-    if(NOT f MATCHES "/samples/(Aurora|Singularity|KoiPond)/")
-        file(SIZE "${f}" _s)
-        math(EXPR SAMPLES_UNPACKED "${SAMPLES_UNPACKED} + ${_s}")
-        file(SHA256 "${f}" _h)
-        file(RELATIVE_PATH _r "${CMAKE_SOURCE_DIR}/samples" "${f}")
-        string(APPEND _ids "${_r} ${_h}\n")
-        string(REPLACE "\\" "\\\\" _r "${_r}")
-        string(REPLACE "\"" "\\\"" _r "${_r}")
-        string(APPEND _manifest ",\n\"${_r}\":\"${_h}\"")
-    endif()
+    file(SIZE "${f}" _s)
+    math(EXPR SAMPLES_UNPACKED "${SAMPLES_UNPACKED} + ${_s}")
+    file(SHA256 "${f}" _h)
+    file(RELATIVE_PATH _r "${CMAKE_SOURCE_DIR}/samples" "${f}")
+    string(APPEND _ids "${_r} ${_h}\n")
+    string(REPLACE "\\" "\\\\" _r "${_r}")
+    string(REPLACE "\"" "\\\"" _r "${_r}")
+    string(APPEND _manifest ",\n\"${_r}\":\"${_h}\"")
 endforeach()
 string(SHA256 SAMPLES_ID "${_ids}")
 # ScreenPlus-<version>-samples.json (a release asset beside the zip): every file's SHA-256, so the app's "Sample

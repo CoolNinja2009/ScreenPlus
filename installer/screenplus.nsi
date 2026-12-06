@@ -648,7 +648,7 @@ Section "-UrlImport" SecUrl
   WriteRegDWORD HKCU "${APP_KEY}" "UrlImport" $OptUrl   ; read once by the app: shows or hides its link button
 SectionEnd
 
-; Optional: the sample wallpapers besides Singularity, Koi Pond and Aurora, downloaded from this release on GitHub (not embedded).
+; Optional: every sample wallpaper (setup's three too, for an install that lacks them), downloaded from this release on GitHub (not embedded).
 ; An update downloads them only over older downloaded ones, when ticked; auto update (/UPDATE) leaves them to the app.
 Section "-Samples" SecSamples
   StrCpy $SamplesStale 0

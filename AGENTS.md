@@ -100,7 +100,7 @@ window's see-through glass (`mac_glass.m`) is off unless `SP_MAC_GLASS=glass|blu
 - CI (`.github/workflows/release.yml`) releases every push to main as the next patch version, or as
   `SCREENPLUS_VERSION` in CMakeLists.txt when that is higher; a `vX.Y.Z` tag releases that exact version.
   The portable zip carries every `samples\` wallpaper and the URL tools. The installer ships only Singularity, Koi Pond and Aurora
-  (Screen+'s own) and downloads the tools. The other samples are `ScreenPlus.com samples install`; `samples\samples.id` holds their
+  (Screen+'s own) and downloads the tools. Every sample (those three too) is `ScreenPlus.com samples install`; `samples\samples.id` holds their
   content hash (`SAMPLES_ID`, CMakeLists.txt), and an interactive update offers "Update the sample wallpapers" (ticked)
   when it differs; auto update's silent `/UPDATE` never touches samples. In the app, Settings' "Sample wallpaper
   updates" (`samples_update.c`, `auto_update_samples`, off by default; Check now → Update) compares the downloaded

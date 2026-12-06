@@ -101,6 +101,17 @@ static inline void sample_drop_aside(const wchar_t *root, const SampleApp *s)
     wcscat_s(p, MAX_PATH * 2 + 8, L".old");
     if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) DeleteFileW(p);
 }
+
+/* After an unpack: the old program goes when a new one landed, else it comes back (never none). */
+static inline void sample_settle_aside(const wchar_t *root, const SampleApp *s)
+{
+    wchar_t p[MAX_PATH * 2], q[MAX_PATH * 2 + 8];
+    sample_path(p, MAX_PATH * 2, root, s->name, s->exe);
+    swprintf(q, MAX_PATH * 2 + 8, L"%ls.old", p);
+    if (GetFileAttributesW(q) == INVALID_FILE_ATTRIBUTES) return;
+    if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) DeleteFileW(q);
+    else MoveFileExW(q, p, 0);
+}
 #else   /* Linux keeps the pages (no app host): no sample is ever a program there */
 static inline void sample_path(wchar_t *out, size_t cap, const wchar_t *root, const wchar_t *folder, const wchar_t *file)
 {

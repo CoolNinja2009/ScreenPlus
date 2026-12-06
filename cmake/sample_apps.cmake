@@ -5,9 +5,9 @@
 #  - samples\<html> (the page) goes; samples\<name> is the .spf's media/wallpaper unpacked, with a LivelyInfo.json
 #    (Type 0: an app) so the library names it and shows its preview. Setup, the portable zip and the Store package
 #    all take samples\ as it is here, so each build ships the programs it just made.
-#  - ScreenPlus-<version>-samples.zip (setup's optional download, the app's sample updates) is remade from the
-#    programs besides setup's own three, with samples.json (every file's SHA-256), sizes.nsh and samples_pin.h
-#    (its size, SHA-256 and id for ScreenPlus.com) beside it. The configure step's page zip is replaced.
+#  - ScreenPlus-<version>-samples.zip (setup's optional download, the app's sample updates) is remade from every
+#    program, setup's own three too (an update or a clean installation has none of them), with samples.json
+#    (every file's SHA-256), sizes.nsh and samples_pin.h (its size, SHA-256 and id for ScreenPlus.com) beside it. The configure step's page zip is replaced.
 cmake_minimum_required(VERSION 3.20)
 foreach(v BUILD SAMPLES VERSION HEADER)
     if(NOT DEFINED ${v})
@@ -22,7 +22,6 @@ list(LENGTH _rows _n)
 if(_n LESS 1)
     message(FATAL_ERROR "sample_apps: no rows in ${HEADER}")
 endif()
-set(_bundled Aurora Singularity KoiPond)   # setup carries these; the zip has the rest
 set(_zipped "")
 set(_sig "")
 foreach(_row IN LISTS _rows)
@@ -60,9 +59,7 @@ foreach(_row IN LISTS _rows)
             "\"FileName\":\"${_exe}\",\"Arguments\":\"\",\"IsAbsolutePath\":false}\n")
         file(WRITE "${_stamp}" "${_spf_sha}")
     endif()
-    if(NOT _name IN_LIST _bundled)
-        list(APPEND _zipped "${_name}")
-    endif()
+    list(APPEND _zipped "${_name}")
 endforeach()
 
 # Setup and the Store package take samples as they are: stage.sig changes only when a program does (setup's DEPENDS).
