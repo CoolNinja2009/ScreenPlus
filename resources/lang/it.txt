@@ -455,3 +455,6 @@ Hide adult wallpapers in the Store	Nascondi sfondi per adulti nello Store
 Getting the adult filter ready…	Preparazione del filtro per adulti…
 The adult filter downloads after the current download…	Il filtro per adulti verrà scaricato dopo il download in corso…
 The adult filter couldn't start, so previews stay hidden. See adult.log in the logs folder.	Il filtro per adulti non è partito, quindi le anteprime restano nascoste. Vedi adult.log nella cartella dei log.
+Adult filter · Downloaded · %.1f MB · %ls	Filtro per adulti · Scaricato · %.1f MB · %ls
+Adult filter · Not downloaded · %.1f MB · %ls	Filtro per adulti · Non scaricato · %.1f MB · %ls
+Use	Usa

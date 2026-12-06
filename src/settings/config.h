@@ -110,6 +110,7 @@ typedef struct Settings {
     int       adultFilter;    /* Store: hide adult wallpapers, judged from their pictures (adult_filter.c) */
     int       depthAll;       /* make every image wallpaper interactive (depth.c) when it is applied */
     wchar_t   depthModel[32]; /* the depth model's key (depth.c's table; unknown: the default) */
+    wchar_t   adultModel[32]; /* the adult filter's model key (depth.c's k_adultModels; unknown: screenplusfilter) */
     ThemeMode theme;
     wchar_t   language[16];   /* UI language code (resources/lang), "" = the system's */
     int       uiPour;         /* Bare window: the nav selection pours through a pipe instead of gliding */

@@ -455,3 +455,6 @@ Hide adult wallpapers in the Store	在商店中隐藏成人壁纸
 Getting the adult filter ready…	正在准备成人内容过滤器…
 The adult filter downloads after the current download…	成人内容过滤器将在当前下载完成后下载…
 The adult filter couldn't start, so previews stay hidden. See adult.log in the logs folder.	成人内容过滤器无法启动，预览将保持隐藏。请查看日志文件夹中的 adult.log。
+Adult filter · Downloaded · %.1f MB · %ls	成人内容过滤 · 已下载 · %.1f MB · %ls
+Adult filter · Not downloaded · %.1f MB · %ls	成人内容过滤 · 未下载 · %.1f MB · %ls
+Use	使用

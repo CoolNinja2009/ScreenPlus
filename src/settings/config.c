@@ -183,6 +183,7 @@ void config_defaults(Config *c)
     c->s.adultFilter = 1;
     c->s.depthAll = 0;
     str_copy(c->s.depthModel, SP_COUNTOF(c->s.depthModel), L"da2-small");
+    str_copy(c->s.adultModel, SP_COUNTOF(c->s.adultModel), L"screenplusfilter");
     c->s.theme = THEME_SYSTEM;
     c->s.uiMotion = 0;
     c->s.uiPour = 0;
@@ -558,6 +559,7 @@ static int parse_text(Config *c, wchar_t *text)
             else if (str_ieq(key, L"interactive_images")) s->depthAll = parse_bool(val, s->depthAll);
             else if (str_ieq(key, L"language")) str_copy(s->language, SP_COUNTOF(s->language), val);
             else if (str_ieq(key, L"depth_model")) str_copy(s->depthModel, SP_COUNTOF(s->depthModel), val);
+            else if (str_ieq(key, L"adult_model")) str_copy(s->adultModel, SP_COUNTOF(s->adultModel), val);
             else if (str_ieq(key, L"pause_apps")) str_copy(s->pauseApps, SP_COUNTOF(s->pauseApps), val);
             else if (str_ieq(key, L"mute_apps")) str_copy(s->muteApps, SP_COUNTOF(s->muteApps), val);
             else if (str_ieq(key, L"display_mode"))
@@ -731,6 +733,8 @@ BOOL config_save(const Config *c, const wchar_t *path)
     sb_put_wide(&b, s->language);
     sb_puts(&b, "\r\ndepth_model=");     /* its own line: sb_printf formats into 512 bytes */
     sb_put_wide(&b, s->depthModel);
+    sb_puts(&b, "\r\nadult_model=");
+    sb_put_wide(&b, s->adultModel);
     sb_puts(&b, "\r\npause_apps=");
     sb_put_wide(&b, s->pauseApps);
     sb_puts(&b, "\r\nmute_apps=");

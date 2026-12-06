@@ -2107,7 +2107,7 @@ static void draw_settings(Ui *u, float cx, float cw)
         segmented(u, x + w - 18 - 78 * 3, y + 15, HK_WEB_FPS, opts, 3, sel, 78, NULL);
         y += 62 + 10;
     }
-    sf_section(u, L"MODEL MANAGER", L"depth upscaling ai models download delete");
+    sf_section(u, L"MODEL MANAGER", L"depth upscaling adult filter ai models download delete");
     DepthState modelJob;
     depth_get(&modelJob);
     for (int i = 0; i < model_mgr_count(); i++) {
@@ -2115,7 +2115,8 @@ static void draw_settings(Ui *u, float cx, float cw)
         if (!model_mgr_get(i, &mi)) continue;
         int inUse = model_mgr_in_use(i);
         int busyOther = modelJob.busy && !mi.downloading && !inUse;
-        if (!sf_want(u, mi.name, mi.desc)) continue;
+        int filter = model_mgr_adult(i) >= 0, chosen = filter && adult_model_at(model_mgr_adult(i)) == adult_model();
+        if (!sf_want(u, mi.name, filter ? L"adult filter nsfw store" : mi.desc)) continue;
         y = sf_place(u, x, y);
         ui_glass(rectf(x, y, w, 62), 14, 0, 0);
         wchar_t sub[128];
@@ -2130,6 +2131,8 @@ static void draw_settings(Ui *u, float cx, float cw)
             str_printf(sub, SP_COUNTOF(sub), L"In use by a depth job · %.1f MB", mb);
         } else if (busyOther) {
             str_printf(sub, SP_COUNTOF(sub), L"Another depth job is running · %.1f MB", mb);
+        } else if (chosen) {
+            str_printf(sub, SP_COUNTOF(sub), mi.ready ? L"Adult filter · Downloaded · %.1f MB · %ls" : L"Adult filter · Not downloaded · %.1f MB · %ls", mb, mi.desc);
         } else if (mi.ready) {
             str_printf(sub, SP_COUNTOF(sub), L"Downloaded · %.1f MB · %ls", mb, mi.desc);
         } else {
@@ -2144,9 +2147,10 @@ static void draw_settings(Ui *u, float cx, float cw)
         } else if (busyOther) {
             row_label(u, x, y, w - 60, mi.name, sub);
         } else if (mi.ready) {
-            float bw = ui_button_width(L"Delete", GL_DELETE);
-            row_label(u, x, y, w - bw - 60, mi.name, sub);
+            float bw = ui_button_width(L"Delete", GL_DELETE), ub = filter && !chosen ? ui_button_width(L"Use", 0) : 0;
+            row_label(u, x, y, w - bw - ub - 60, mi.name, sub);
             ui_button(HIT_ID(HK_MODEL_DEL, i), rectf(x + w - 18 - bw, y + 14, bw, 34), L"Delete", GL_DELETE, BTN_SECONDARY);
+            if (ub > 0) ui_button(HIT_ID(HK_MODEL_USE, i), rectf(x + w - 26 - bw - ub, y + 14, ub, 34), L"Use", 0, BTN_PRIMARY);
         } else {
             float bw = ui_button_width(L"Download", GL_DOWNLOAD);
             row_label(u, x, y, w - bw - 60, mi.name, sub);
@@ -5165,7 +5169,12 @@ void pages_activate(int id, int dbl)
         if (!model_mgr_download(7)) app_notice(NOTICE_WARN, L"The upscaling model download could not start. Another depth job may be running.");
         ui_invalidate();
         break;
+    case HK_MODEL_USE:                         /* an adult filter model: the Store judges again with it */
+        if (model_mgr_adult(data) >= 0) adult_model_choose(adult_model_at(model_mgr_adult(data))->key);
+        ui_invalidate();
+        break;
     case HK_MODEL_DL:
+        if (model_mgr_adult(data) >= 0) adult_model_choose(adult_model_at(model_mgr_adult(data))->key);   /* downloading one picks it */
         if (!model_mgr_download(data)) app_notice(NOTICE_WARN, L"The download could not start. Another depth job may be running.");
         ui_invalidate();
         break;

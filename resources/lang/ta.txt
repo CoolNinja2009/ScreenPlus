@@ -455,3 +455,6 @@ Hide adult wallpapers in the Store	ஸ்டோரில் வயது வந�
 Getting the adult filter ready…	வயது வந்தோர் வடிகட்டி தயாராகிறது…
 The adult filter downloads after the current download…	தற்போதைய பதிவிறக்கத்திற்குப் பிறகு வயது வந்தோர் வடிகட்டி பதிவிறக்கப்படும்…
 The adult filter couldn't start, so previews stay hidden. See adult.log in the logs folder.	வயது வந்தோர் வடிகட்டியைத் தொடங்க முடியவில்லை, எனவே முன்னோட்டங்கள் மறைந்தே இருக்கும். பதிவுகள் கோப்புறையில் adult.log ஐப் பார்க்கவும்.
+Adult filter · Downloaded · %.1f MB · %ls	வயது வந்தோர் வடிகட்டி · பதிவிறக்கப்பட்டது · %.1f MB · %ls
+Adult filter · Not downloaded · %.1f MB · %ls	வயது வந்தோர் வடிகட்டி · பதிவிறக்கப்படவில்லை · %.1f MB · %ls
+Use	பயன்படுத்து

@@ -352,7 +352,7 @@ static const wchar_t k_help[] =
     L"  path [add | remove]                    put screenplus on your PATH (current user)\n"
     L"  tools [install | remove]               yt-dlp + QuickJS-NG for importing videos from web links\n"
     L"  store [search <words> | more | get <n>]   the Store: list, search, download\n"
-    L"  store adult [model download | model delete]   the adult filter's list; the optional model judges pictures it lacks\n"
+    L"  store adult [model use <key> | model download | model delete]   the adult filter's models; the chosen one judges every picture\n"
     L"  samples install                        the sample wallpapers besides Singularity, Koi Pond and Aurora (setup's optional download)\n"
     L"  samples [check | update | status]      which downloaded samples changed in the latest release; update: replace them\n"
     L"  vcredist [install]                     the Microsoft Visual C++ runtime that Make wallpaper cooler needs\n"

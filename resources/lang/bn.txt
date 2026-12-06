@@ -455,3 +455,6 @@ Hide adult wallpapers in the Store	স্টোরে প্রাপ্তব�
 Getting the adult filter ready…	প্রাপ্তবয়স্ক ফিল্টার প্রস্তুত হচ্ছে…
 The adult filter downloads after the current download…	বর্তমান ডাউনলোডের পরে প্রাপ্তবয়স্ক ফিল্টার ডাউনলোড হবে…
 The adult filter couldn't start, so previews stay hidden. See adult.log in the logs folder.	প্রাপ্তবয়স্ক ফিল্টার চালু হতে পারেনি, তাই প্রিভিউ লুকানো থাকবে। লগ ফোল্ডারে adult.log দেখুন।
+Adult filter · Downloaded · %.1f MB · %ls	প্রাপ্তবয়স্ক ফিল্টার · ডাউনলোড হয়েছে · %.1f MB · %ls
+Adult filter · Not downloaded · %.1f MB · %ls	প্রাপ্তবয়স্ক ফিল্টার · ডাউনলোড হয়নি · %.1f MB · %ls
+Use	ব্যবহার করুন

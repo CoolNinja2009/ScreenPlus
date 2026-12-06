@@ -2,6 +2,7 @@
 #include "../app/app.h"
 #include "../common/paths.h"
 #include "../common/util.h"
+#include <stdlib.h>
 
 BOOL video_ffmpeg_available(wchar_t *err, size_t cap) { (void)err; (void)cap; return TRUE; }
 
@@ -11,7 +12,12 @@ int depth_child_main(int argc, char **argv)
     int mode = DEPTH_AUTO, png = 0, video = 0;
     HWND notify = NULL;
     paths_init();
-    if (argc > 1 && !strcmp(argv[1], "--adult-filter")) return adult_infer_main();
+    if (argc > 5 && !strcmp(argv[1], "--adult-filter") && !strcmp(argv[5], "--model") && argc > 6) {   /* <px> <clip> <classes> --model <onnx> */
+        wchar_t *m = wide_from_utf8(argv[6], -1);
+        int rc = m ? adult_infer_main(m, atoi(argv[2]), atoi(argv[3]), atoi(argv[4])) : 2;
+        free(m);
+        return rc;
+    }
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--depth") && i + 2 < argc) { image = wide_from_utf8(argv[i + 1], -1); dir = wide_from_utf8(argv[i + 2], -1); i += 2; }
         else if (!strcmp(argv[i], "--model") && i + 1 < argc) model = wide_from_utf8(argv[++i], -1);

@@ -455,3 +455,6 @@ Hide adult wallpapers in the Store	Скрывать обои для взросл
 Getting the adult filter ready…	Подготовка фильтра для взрослых…
 The adult filter downloads after the current download…	Фильтр для взрослых загрузится после текущей загрузки…
 The adult filter couldn't start, so previews stay hidden. See adult.log in the logs folder.	Фильтр для взрослых не запустился, поэтому превью скрыты. См. adult.log в папке журналов.
+Adult filter · Downloaded · %.1f MB · %ls	Фильтр 18+ · Загружено · %.1f МБ · %ls
+Adult filter · Not downloaded · %.1f MB · %ls	Фильтр 18+ · Не загружено · %.1f МБ · %ls
+Use	Использовать

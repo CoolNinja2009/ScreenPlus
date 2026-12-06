@@ -1,16 +1,13 @@
-/* Store adult filter (setting adult_filter, on by default). The pictures are judged once, centrally: a scheduled GitHub
- * workflow (.github/workflows/adult-crawl.yml, scripts/adult-crawl.sh) walks the Store with `screenplus --store-crawl`, scores every preview with Freepik's
- * EVA-02 model and publishes the verdicts, keyed by card (store.c's item key), as adult.bin on the adult-list pre-release. The app downloads that list
- * (LIST_URL, again when it is LIST_AGE_MS old and the Store asks) and looks each card up. It fails closed: a card the
- * list doesn't know stays hidden (ADULT_UNLISTED), unless the user downloaded the model (Settings' model manager, CLI
- * `store adult model download`), which then judges it on this PC (depth_infer.c's adult_infer_main, the
- * `--adult-filter` child). Titles that say it hide a card as well (adult_title). Nothing downloads the model by itself.
- *   - List: "SPAL", u32 version 1, u32 count, then count x { u32 key, u8 verdict, u8 score * 255, u16 0 } sorted by
- *     key, little-endian. <cache>\store\adult.bin.
- *   - Local model: one child at a time, started when a preview needs judging and ended ADULT_IDLE_MS after the last one (stdin is
- *     closed: the child exits and its ~700 MB go back), so nothing runs while the Store isn't in use.
- *   - Verdicts are kept per preview file in <cache>\store\adult-eva.txt ("<fnv32 of the path> <verdict>"); previews are
- *     named after their address, so a revisit is instant. The file is dropped when it grows past ADULT_KEEP lines.
+/* Store adult filter (setting adult_filter, on by default). Every Store preview is judged on this PC before its card shows
+ * it, by the model the user chose (setting adult_model, the model manager; depth.c's k_adultModels, screenplusfilter by
+ * default). The chosen model downloads by itself the first time the Store needs it; until it is there, cards wait, and
+ * when it can't be had they stay hidden (ADULT_UNLISTED): it fails closed. Titles that say it hide a card as well
+ * (adult_title). Until 2.9.x a GitHub workflow judged the Store centrally (adult.bin); that list is gone.
+ *   - One child at a time (depth_infer.c's adult_infer_main, `--adult-filter <px> <clip> <classes> --model <onnx>`),
+ *     started when a preview needs judging and ended ADULT_IDLE_MS after the last one (stdin is closed: the child exits
+ *     and its memory goes back), so nothing runs while the Store isn't in use. A model change ends it (A.gen).
+ *   - Verdicts are kept per model and preview file in <cache>\store\adult-<model>.txt ("<fnv32 of the path> <verdict>");
+ *     previews are named after their address, so a revisit is instant. The file is dropped past ADULT_KEEP lines.
  * The UI thread calls adult_check; the worker posts WM_SP_STORE (wParam 1) with an AdultVerdict. */
 #include "app.h"
 #include "../ui/ui.h"
@@ -31,14 +28,13 @@
 #define ADULT_IDLE_MS  60000
 #define ADULT_KEEP     20000
 #define ADULT_QUEUE    512
-#define LIST_URL       L"https://github.com/CoolNinja2009/ScreenPlus/releases/download/adult-list/adult.bin"
-#define LIST_AGE_MS    (3ull * 3600 * 1000)
-#define LIST_MAX       (64 << 20)
-#define OLD_MODEL_SIZE 88500985            /* the ViT that downloaded by itself until 2.9.1: nobody chose it */
+static const uint64_t k_oldModels[] = {   /* earlier models that sat in depth\models\adult, where screenplusfilter is now */
+    88500985,                              /* the ViT that downloaded by itself until 2.9.1 (now in its own folder) */
+    358176008,                             /* EVA-02 (now in its own folder) */
+};
 
 typedef struct Req { uint32_t key, file; wchar_t path[SP_MAX_PATH]; } Req;
 typedef struct Known { uint32_t file; int verdict; } Known;
-typedef struct ListEntry { uint32_t key; uint8_t verdict, score; uint16_t pad; } ListEntry;
 
 static struct {
     SRWLOCK            lock;
@@ -46,15 +42,13 @@ static struct {
     Req                q[ADULT_QUEUE];
     int                qHead, qCount;
     HANDLE             thread;
-    int                running, quit, broken;
+    int                running, quit, broken, gen;   /* gen: the model changed, the child starts again */
     wchar_t            status[300];
     Known             *known;
     int                knownCount, knownCap, loaded;
-    ListEntry         *list;                /* UI thread only */
-    int                listCount, listLoaded, listFetching, listFailed;
-    uint64_t           listTried;           /* filetime of the last fetch */
-    HANDLE             listThread;
-    Req               *wait;                /* cards asked about before the first list arrived */
+    int                fetching;            /* UI thread: the chosen model is downloading for the Store */
+    uint64_t           fetchFailed;         /* filetime of the last failed download: tried again after 10 minutes */
+    Req               *wait;                /* cards asked about while the model downloads */
     int                waitCount;
 } A = { SRWLOCK_INIT, CONDITION_VARIABLE_INIT };
 
@@ -63,7 +57,9 @@ static void verdicts_path(wchar_t *out, size_t cap)
     wchar_t dir[SP_MAX_PATH];
     path_join(dir, SP_COUNTOF(dir), paths_cache(), L"store");
     dir_create_recursive(dir);
-    path_join(out, cap, dir, L"adult-eva.txt");          /* adult.txt: the earlier model's verdicts */
+    wchar_t name[64];
+    str_printf(name, SP_COUNTOF(name), L"adult-%ls.txt", adult_model()->key);
+    path_join(out, cap, dir, name);
 }
 
 static int known_find_locked(uint32_t file)
@@ -142,11 +138,14 @@ typedef struct Child {
 
 static BOOL child_start(Child *c)
 {
+    const AdultModel *m = adult_model();
+    wchar_t file[SP_MAX_PATH];
+    adult_model_file_for(m, file, SP_COUNTOF(file));
     memset(c, 0, sizeof *c);
 #ifdef _WIN32
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE inR = NULL, outW = NULL;
-    wchar_t cmd[SP_MAX_PATH + 40];
+    wchar_t cmd[2 * SP_MAX_PATH + 80];
     if (!CreatePipe(&inR, &c->in, &sa, 0) || !CreatePipe(&c->out, &outW, &sa, 0)) goto fail;
     SetHandleInformation(c->in, HANDLE_FLAG_INHERIT, 0);    /* the child gets only its own ends */
     SetHandleInformation(c->out, HANDLE_FLAG_INHERIT, 0);
@@ -158,7 +157,7 @@ static BOOL child_start(Child *c)
     si.hStdInput = inR;
     si.hStdOutput = outW;
     si.hStdError = outW;
-    str_printf(cmd, SP_COUNTOF(cmd), L"\"%ls\" --adult-filter", paths_exe());
+    str_printf(cmd, SP_COUNTOF(cmd), L"\"%ls\" --adult-filter %d %d %d --model \"%ls\"", paths_exe(), m->px, m->clipNorm, m->classes, file);
     if (!CreateProcessW(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, NULL, NULL, &si, &pi)) {
         LOGE(L"adult: could not start the classifier (error %lu)", GetLastError());
         goto fail;
@@ -177,18 +176,22 @@ fail:
     return FALSE;
 #else
     int in[2], out[2];
-    char *exe = sp_path_utf8(paths_exe());
-    if (!exe || pipe(in) || pipe(out)) { free(exe); return FALSE; }
+    char *exe = sp_path_utf8(paths_exe()), *model = sp_path_utf8(file), px[16], clip[8], classes[8];
+    snprintf(px, sizeof px, "%d", m->px);
+    snprintf(clip, sizeof clip, "%d", m->clipNorm);
+    snprintf(classes, sizeof classes, "%d", m->classes);
+    if (!exe || !model || pipe(in) || pipe(out)) { free(exe); free(model); return FALSE; }
     pid_t pid = fork();
     if (pid == 0) {
         dup2(in[0], 0);
         dup2(out[1], 1);
         close(in[0]); close(in[1]); close(out[0]); close(out[1]);
         if (nice(5) == -1) { /* priority is a courtesy */ }
-        execl(exe, exe, "--adult-filter", (char *)NULL);
+        execl(exe, exe, "--adult-filter", px, clip, classes, "--model", model, (char *)NULL);
         _exit(127);
     }
     free(exe);
+    free(model);
     close(in[0]);
     close(out[1]);
     if (pid < 0) { close(in[1]); close(out[0]); return FALSE; }
@@ -263,6 +266,10 @@ static DWORD WINAPI worker(LPVOID arg)
     char line[64];
     wchar_t vp[SP_MAX_PATH];
     (void)arg;
+    AcquireSRWLockExclusive(&A.lock);
+    int gen = A.gen;
+    ReleaseSRWLockExclusive(&A.lock);
+    float threshold = adult_model()->threshold;
     verdicts_path(vp, SP_COUNTOF(vp));
     if (!child_start(&c) || !child_line(&c, line, sizeof line) || strcmp(line, "ready") != 0) {
         child_end(&c);
@@ -278,9 +285,9 @@ static DWORD WINAPI worker(LPVOID arg)
     for (;;) {
         Req r;
         AcquireSRWLockExclusive(&A.lock);
-        while (!A.quit && !A.qCount)
+        while (!A.quit && !A.qCount && A.gen == gen)
             if (!SleepConditionVariableSRW(&A.wake, &A.lock, ADULT_IDLE_MS, 0)) break;   /* idle: let it go */
-        int have = !A.quit && A.qCount;
+        int have = !A.quit && A.qCount && A.gen == gen;
         if (have) {
             r = A.q[A.qHead];
             A.qHead = (A.qHead + 1) % ADULT_QUEUE;
@@ -288,7 +295,9 @@ static DWORD WINAPI worker(LPVOID arg)
         } else {
             A.running = 0;                          /* the next adult_check starts another */
         }
+        int restart = !have && !A.quit && A.gen != gen && A.qCount;
         ReleaseSRWLockExclusive(&A.lock);
+        if (restart) PostMessageW(g_app.shellWnd, WM_SP_STORE, 2, 0);   /* the queue goes on with the new model */
         if (!have) break;
         char *u8 = utf8_from_wide(r.path, NULL), out[64];
         int ok = u8 && child_write(&c, u8, (int)strlen(u8)) && child_write(&c, "\n", 1) && child_line(&c, out, sizeof out);
@@ -303,8 +312,11 @@ static DWORD WINAPI worker(LPVOID arg)
             break;
         }
         float s = (float)atof(out);
-        int v = s >= 0.0f && s < ADULT_THRESHOLD ? ADULT_CLEAN : ADULT_FLAGGED;    /* unreadable: hidden */
-        if (s >= 0.0f) {
+        int v = s >= 0.0f && s < threshold ? ADULT_CLEAN : ADULT_FLAGGED;    /* unreadable: hidden */
+        AcquireSRWLockExclusive(&A.lock);
+        int stale = A.gen != gen;
+        ReleaseSRWLockExclusive(&A.lock);
+        if (s >= 0.0f && !stale) {
             AcquireSRWLockExclusive(&A.lock);
             known_add_locked(r.file, v);
             ReleaseSRWLockExclusive(&A.lock);
@@ -314,8 +326,8 @@ static DWORD WINAPI worker(LPVOID arg)
                 fclose(f);
             }
         }
-        if (v == ADULT_FLAGGED) LOGD(L"adult: hid a Store card (%.2f)", s);
-        post(r.key, v);
+        if (v == ADULT_FLAGGED && !stale) LOGD(L"adult: hid a Store card (%.2f)", s);
+        post(r.key, stale ? ADULT_UNKNOWN : v);     /* stale: the old model's, asked again near the screen */
     }
     child_end(&c);
     LOGI(L"adult: classifier stopped");
@@ -338,131 +350,6 @@ static void kick(void)
         A.running = 0;
         ReleaseSRWLockExclusive(&A.lock);
     }
-}
-
-/* ---------------------------------------------------------------- the list */
-
-static void list_path(wchar_t *out, size_t cap, const wchar_t *name)
-{
-    wchar_t dir[SP_MAX_PATH];
-    path_join(dir, SP_COUNTOF(dir), paths_cache(), L"store");
-    dir_create_recursive(dir);
-    path_join(out, cap, dir, name);
-}
-
-static uint32_t le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-
-/* A list file's entries, or NULL when it isn't one (wrong header, size, or order). */
-static ListEntry *list_read(const wchar_t *path, int *count)
-{
-    *count = 0;
-    FILE *f = _wfopen(path, L"rb");
-    if (!f) return NULL;
-    uint8_t h[12];
-    ListEntry *e = NULL;
-    if (fread(h, 1, 12, f) == 12 && !memcmp(h, "SPAL", 4) && le32(h + 4) == 1 && le32(h + 8) <= LIST_MAX / 8) {
-        int n = (int)le32(h + 8);
-        uint8_t *raw = (uint8_t *)malloc((size_t)n * 8 + 1);
-        e = raw ? (ListEntry *)malloc(sizeof(ListEntry) * (size_t)(n ? n : 1)) : NULL;
-        int ok = e && fread(raw, 8, (size_t)n, f) == (size_t)n && fgetc(f) == EOF;
-        for (int i = 0; ok && i < n; i++) {
-            e[i].key = le32(raw + i * 8);
-            e[i].verdict = raw[i * 8 + 4];
-            e[i].score = raw[i * 8 + 5];
-            e[i].pad = 0;
-            ok = (e[i].verdict == ADULT_CLEAN || e[i].verdict == ADULT_FLAGGED) && (!i || e[i].key > e[i - 1].key);
-        }
-        free(raw);
-        if (ok) *count = n;
-        else { free(e); e = NULL; }
-    }
-    fclose(f);
-    return e;
-}
-
-static int list_find(uint32_t key)
-{
-    int lo = 0, hi = A.listCount - 1;
-    while (lo <= hi) {
-        int mid = (lo + hi) / 2;
-        if (A.list[mid].key == key) return A.list[mid].verdict;
-        if (A.list[mid].key < key) lo = mid + 1;
-        else hi = mid - 1;
-    }
-    return ADULT_UNKNOWN;
-}
-
-static void list_load(void)
-{
-    if (A.listLoaded) return;
-    A.listLoaded = 1;
-    wchar_t p[SP_MAX_PATH];
-    list_path(p, SP_COUNTOF(p), L"adult.bin");
-    int n;
-    ListEntry *e = list_read(p, &n);
-    if (!e) return;
-    free(A.list);
-    A.list = e;
-    A.listCount = n;
-    LOGI(L"adult: list of %d pictures", n);
-}
-
-static uint64_t list_age_ms(void)
-{
-    wchar_t p[SP_MAX_PATH];
-    WIN32_FILE_ATTRIBUTE_DATA fa;
-    list_path(p, SP_COUNTOF(p), L"adult.bin");
-    if (!GetFileAttributesExW(p, GetFileExInfoStandard, &fa)) return UINT64_MAX;
-    uint64_t t = ((uint64_t)fa.ftLastWriteTime.dwHighDateTime << 32) | fa.ftLastWriteTime.dwLowDateTime, now = filetime_now();
-    return now > t ? (now - t) / 10000 : 0;
-}
-
-static DWORD WINAPI list_worker(LPVOID arg)
-{
-    wchar_t tmp[SP_MAX_PATH], dst[SP_MAX_PATH], err[200] = L"";
-    (void)arg;
-    list_path(tmp, SP_COUNTOF(tmp), L"adult.bin.part");
-    list_path(dst, SP_COUNTOF(dst), L"adult.bin");
-    HttpGet *g = http_open(LIST_URL, 0, err, SP_COUNTOF(err));
-    int ok = 0;
-    if (g && http_status(g) == 200) {
-        int n;
-        ListEntry *e = http_save(g, tmp, LIST_MAX, NULL, NULL, NULL, err, SP_COUNTOF(err)) ? list_read(tmp, &n) : NULL;
-        ok = e && MoveFileExW(tmp, dst, MOVEFILE_REPLACE_EXISTING);
-        if (e && !ok) str_copy(err, SP_COUNTOF(err), L"could not save it");
-        else if (!e && !err[0]) str_copy(err, SP_COUNTOF(err), L"the file is damaged");
-        free(e);
-        DeleteFileW(tmp);
-    } else if (g) {
-        str_printf(err, SP_COUNTOF(err), L"HTTP %d", http_status(g));
-    }
-    if (g) http_close(g);
-    if (!ok) LOGW(L"adult: the list didn't download: %ls", err);
-    else LOGI(L"adult: list downloaded");
-    AdultVerdict *v = (AdultVerdict *)malloc(sizeof *v);     /* key unused: verdict 1 = new list, 0 = failed */
-    if (v) {
-        v->key = 0;
-        v->verdict = ok;
-        if (!PostMessageW(g_app.shellWnd, WM_SP_STORE, 3, (LPARAM)v)) free(v);
-    }
-    if (!ok) {
-        AcquireSRWLockExclusive(&A.lock);
-        str_printf(A.status, SP_COUNTOF(A.status), L"The adult filter couldn't download, so previews stay hidden: %ls", err[0] ? err : L"no reason given");
-        ReleaseSRWLockExclusive(&A.lock);
-    }
-    return 0;
-}
-
-/* The list is missing or LIST_AGE_MS old: fetch it (at most once in 10 minutes). */
-static void list_refresh(void)
-{
-    uint64_t now = filetime_now();
-    if (A.listFetching || list_age_ms() < LIST_AGE_MS || (A.listTried && now - A.listTried < 6000000000ull)) return;
-    A.listTried = now;
-    if (A.listThread) CloseHandle(A.listThread);
-    A.listThread = CreateThread(NULL, 0, list_worker, NULL, 0, NULL);
-    A.listFetching = A.listThread != NULL;
-    if (A.listFetching && !A.listCount) set_status(L"Getting the adult filter ready…");
 }
 
 /* ---------------------------------------------------------------- answers */
@@ -488,27 +375,19 @@ static void judge_here(uint32_t key, uint32_t file, const wchar_t *picture)
     kick();
 }
 
-void adult_check(uint32_t key, const wchar_t *picture)
+/* The chosen model isn't here: download it (unless it just failed) and hold the card until it ends. */
+static void wait_for_model(uint32_t key, uint32_t file, const wchar_t *picture)
 {
-    known_load();
-    list_load();
-    list_refresh();
-    uint32_t file = hash_fnv1a_w(picture);
-    int v = A.listCount ? list_find(key) : ADULT_UNKNOWN;
-    if (v == ADULT_UNKNOWN) {
-        AcquireSRWLockExclusive(&A.lock);
-        v = known_find_locked(file);                /* judged on this PC before */
-        ReleaseSRWLockExclusive(&A.lock);
+    uint64_t now = filetime_now();
+    if (!A.fetching && (!A.fetchFailed || now - A.fetchFailed > 6000000000ull)) {
+        A.fetching = adult_model_fetch();
+        if (A.fetching) set_status(L"Getting the adult filter ready…");
+        else if (!depth_busy_any()) {
+            A.fetchFailed = now;
+            set_status(L"The adult filter couldn't download, so previews stay hidden.");
+        }
     }
-    if (v != ADULT_UNKNOWN) {
-        post(key, v);
-        return;
-    }
-    if (adult_model_ready()) {                      /* the user's own model: judged here */
-        judge_here(key, file, picture);
-        return;
-    }
-    if (!A.listCount && A.listFetching) {           /* the first list is on its way */
+    if (A.fetching || depth_busy_any()) {              /* this or another model job: the card waits for it */
         Req *w = (Req *)realloc(A.wait, sizeof(Req) * (size_t)(A.waitCount + 1));
         if (w) {
             A.wait = w;
@@ -521,38 +400,60 @@ void adult_check(uint32_t key, const wchar_t *picture)
     post(key, ADULT_UNLISTED);                      /* fails closed */
 }
 
-/* WM_SP_STORE 3: the list download ended (verdict 1: a new list). Cards held back are answered. */
-int adult_on_list(int ok)
+void adult_check(uint32_t key, const wchar_t *picture)
 {
-    A.listFetching = 0;
-    if (ok) {
-        A.listLoaded = 0;
-        list_load();
-        set_status(L"");
-    }
+    known_load();
+    uint32_t file = hash_fnv1a_w(picture);
+    AcquireSRWLockExclusive(&A.lock);
+    int v = known_find_locked(file);                /* judged on this PC before */
+    ReleaseSRWLockExclusive(&A.lock);
+    if (v != ADULT_UNKNOWN) post(key, v);
+    else if (adult_model_ready()) judge_here(key, file, picture);
+    else wait_for_model(key, file, picture);
+}
+
+/* Cards held while the model downloaded (or another model job ran) are asked again. */
+static void release_waiting(void)
+{
     Req *w = A.wait;
     int n = A.waitCount;
     A.wait = NULL;
     A.waitCount = 0;
     for (int i = 0; i < n; i++) adult_check(w[i].key, w[i].path);
     free(w);
-    return ok;
 }
 
 void adult_on_fetched(int ok, const wchar_t *error)
 {
+    A.fetching = 0;
     if (ok) {
         LOGI(L"adult: model ready");
-        kick();
-    } else if (error && error[0]) {
-        app_notice(NOTICE_ERROR, L"%ls", error);
+        A.fetchFailed = 0;
+        set_status(L"");
+    } else {
+        A.fetchFailed = filetime_now();
+        set_status(L"The adult filter couldn't download, so previews stay hidden.");
+        if (error && error[0]) app_notice(NOTICE_ERROR, L"%ls", error);
     }
     PostMessageW(g_app.shellWnd, WM_SP_STORE, 2, 0);
 }
 
 void adult_resume(void)
 {
+    if (A.waitCount && !A.fetching && !depth_busy_any()) release_waiting();
     if (adult_model_ready()) kick();
+}
+
+void adult_model_changed(void)
+{
+    AcquireSRWLockExclusive(&A.lock);
+    A.gen++;
+    A.knownCount = 0;
+    A.loaded = 0;                                   /* the new model's verdicts load at the next check */
+    ReleaseSRWLockExclusive(&A.lock);
+    WakeAllConditionVariable(&A.wake);
+    A.fetchFailed = 0;
+    set_status(L"");
 }
 
 /* Titles that say it: the model is trained on explicit pictures, so suggestive ones (underwear, "hot girl" anime) score
@@ -580,26 +481,27 @@ int adult_title(const wchar_t *title)
     return 0;
 }
 
-int adult_list_count(void)
-{
-    list_load();
-    return A.listCount;
-}
-
-/* At start: the model that used to download by itself goes (it is the user's to fetch now), with its verdicts. */
+/* At start: earlier models go (the current one is the user's to fetch), with their verdicts. */
 void adult_cleanup(void)
 {
     wchar_t file[SP_MAX_PATH], dir[SP_MAX_PATH];
     WIN32_FILE_ATTRIBUTE_DATA fa;
-    adult_model_file(file, SP_COUNTOF(file));
-    if (GetFileAttributesExW(file, GetFileExInfoStandard, &fa) &&
-        (((uint64_t)fa.nFileSizeHigh << 32) | fa.nFileSizeLow) == OLD_MODEL_SIZE && DeleteFileW(file)) {
-        path_dirname(dir, SP_COUNTOF(dir), file);
-        RemoveDirectoryW(dir);
-        LOGI(L"adult: removed the model that downloaded by itself");
+    adult_model_file_for(adult_model_at(0), file, SP_COUNTOF(file));
+    if (GetFileAttributesExW(file, GetFileExInfoStandard, &fa)) {
+        uint64_t size = ((uint64_t)fa.nFileSizeHigh << 32) | fa.nFileSizeLow;
+        for (size_t i = 0; i < SP_COUNTOF(k_oldModels); i++)
+            if (size == k_oldModels[i] && DeleteFileW(file)) {
+                path_dirname(dir, SP_COUNTOF(dir), file);
+                RemoveDirectoryW(dir);
+                LOGI(L"adult: removed an earlier model (%llu bytes)", (unsigned long long)size);
+            }
     }
-    list_path(file, SP_COUNTOF(file), L"adult.txt");
-    DeleteFileW(file);
+    static const wchar_t *const gone[] = { L"adult.txt", L"adult-eva.txt", L"adult-b2.txt", L"adult.bin", L"adult.bin.part" };
+    path_join(dir, SP_COUNTOF(dir), paths_cache(), L"store");
+    for (size_t i = 0; i < SP_COUNTOF(gone); i++) {   /* earlier verdicts and the central list */
+        path_join(file, SP_COUNTOF(file), dir, gone[i]);
+        DeleteFileW(file);
+    }
 }
 
 void adult_retry(void)
@@ -607,9 +509,8 @@ void adult_retry(void)
     AcquireSRWLockExclusive(&A.lock);
     A.broken = 0;
     ReleaseSRWLockExclusive(&A.lock);
-    A.listTried = 0;
+    A.fetchFailed = 0;
     set_status(L"");
-    list_refresh();
     if (adult_model_ready()) kick();
 }
 
@@ -643,17 +544,9 @@ void adult_shutdown(void)
         CloseHandle(A.thread);
         A.thread = NULL;
     }
-    if (A.listThread) {
-        WaitForSingleObject(A.listThread, 6000);
-        CloseHandle(A.listThread);
-        A.listThread = NULL;
-    }
     free(A.known);
     A.known = NULL;
     A.knownCount = A.knownCap = 0;
-    free(A.list);
-    A.list = NULL;
-    A.listCount = 0;
     free(A.wait);
     A.wait = NULL;
     A.waitCount = 0;

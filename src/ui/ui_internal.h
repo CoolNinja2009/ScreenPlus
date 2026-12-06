@@ -60,7 +60,7 @@ enum HitKind {
     HK_PLAY_SET,                      /* Library: play the shown collection or favourites as a slideshow (data 1: stop) */
     HK_PLAY_EVERY,                    /* Library: its minutes menu */
     HK_DOWNLOAD_UPSCALE,              /* Customise: download the upscaling model */
-    HK_MODEL_DL, HK_MODEL_DEL, HK_MODEL_CANCEL, /* Settings: Model Manager */
+    HK_MODEL_DL, HK_MODEL_DEL, HK_MODEL_CANCEL, HK_MODEL_USE, /* Settings: Model Manager (USE: an adult filter model) */
     HK_LAYOUT_MODE,                   /* Customise layout: a preset; data: LAYOUT_* */
     HK_LAYOUT_FILL,                   /* the border fill; data: LFILL_* */
     HK_LAYOUT_PIC,                    /* the editor: drag the picture (data 0) or a handle (left 1, right 2, top 4, bottom 8) */

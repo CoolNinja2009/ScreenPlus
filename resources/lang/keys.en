@@ -453,3 +453,6 @@ Hide adult wallpapers in the Store
 Getting the adult filter ready…
 The adult filter downloads after the current download…
 The adult filter couldn't start, so previews stay hidden. See adult.log in the logs folder.
+Adult filter · Downloaded · %.1f MB · %ls
+Adult filter · Not downloaded · %.1f MB · %ls
+Use

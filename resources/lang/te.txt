@@ -455,3 +455,6 @@ Hide adult wallpapers in the Store	స్టోర్‌లో పెద్ద�
 Getting the adult filter ready…	పెద్దల ఫిల్టర్ సిద్ధమవుతోంది…
 The adult filter downloads after the current download…	ప్రస్తుత డౌన్‌లోడ్ తర్వాత పెద్దల ఫిల్టర్ డౌన్‌లోడ్ అవుతుంది…
 The adult filter couldn't start, so previews stay hidden. See adult.log in the logs folder.	పెద్దల ఫిల్టర్ ప్రారంభం కాలేదు, కాబట్టి ప్రివ్యూలు దాచబడే ఉంటాయి. లాగ్స్ ఫోల్డర్‌లో adult.log చూడండి.
+Adult filter · Downloaded · %.1f MB · %ls	పెద్దల ఫిల్టర్ · డౌన్‌లోడ్ అయింది · %.1f MB · %ls
+Adult filter · Not downloaded · %.1f MB · %ls	పెద్దల ఫిల్టర్ · డౌన్‌లోడ్ కాలేదు · %.1f MB · %ls
+Use	ఉపయోగించు

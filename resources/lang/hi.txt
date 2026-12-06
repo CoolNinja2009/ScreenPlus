@@ -455,3 +455,6 @@ Hide adult wallpapers in the Store	स्टोर में वयस्क व
 Getting the adult filter ready…	वयस्क फ़िल्टर तैयार हो रहा है…
 The adult filter downloads after the current download…	वयस्क फ़िल्टर मौजूदा डाउनलोड के बाद डाउनलोड होगा…
 The adult filter couldn't start, so previews stay hidden. See adult.log in the logs folder.	वयस्क फ़िल्टर शुरू नहीं हो सका, इसलिए प्रीव्यू छिपे रहेंगे। लॉग फ़ोल्डर में adult.log देखें।
+Adult filter · Downloaded · %.1f MB · %ls	वयस्क फ़िल्टर · डाउनलोड हो गया · %.1f MB · %ls
+Adult filter · Not downloaded · %.1f MB · %ls	वयस्क फ़िल्टर · डाउनलोड नहीं हुआ · %.1f MB · %ls
+Use	उपयोग करें

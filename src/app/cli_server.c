@@ -1063,27 +1063,39 @@ static void look_print(Reply *r, const WallpaperEntry *e, const WallpaperAdjust 
 static void cmd_store(Reply *r, const Req *q)
 {
     const wchar_t *sub = q->argc > 1 ? q->argv[1] : L"";
-    if (str_ieq(sub, L"adult")) {               /* the adult filter's list and the optional model judging here */
+    if (str_ieq(sub, L"adult")) {               /* the adult filter and its models, judged on this PC */
         const wchar_t *act = q->argc > 3 && str_ieq(q->argv[2], L"model") ? q->argv[3] : L"";
+        const AdultModel *m = adult_model();
+        if (str_ieq(act, L"use")) {
+            if (q->argc < 5 || !adult_model_choose(q->argv[4])) { fail(r, L"Unknown model. See: screenplus store adult"); return; }
+            m = adult_model();
+            say(r, L"The adult filter now uses %ls.%ls\n", m->name, adult_model_ready() ? L"" : L" It downloads when the Store needs it.");
+            return;
+        }
         if (str_ieq(act, L"download")) {
-            if (adult_model_ready()) say(r, L"The adult filter model is already downloaded.\n");
-            else if (adult_model_fetch()) say(r, L"Downloading the adult filter model (358 MB). See: screenplus store adult\n");
-            else fail(r, L"The download could not start. Another depth job may be running.");
+            if (adult_model_ready()) say(r, L"%ls is already downloaded.\n", m->name);
+            else if (adult_model_fetch()) say(r, L"Downloading %ls (%.0f MB). See: screenplus store adult\n", m->name, m->size / 1048576.0);
+            else fail(r, L"The download could not start. Another model job may be running.");
             return;
         }
         if (str_ieq(act, L"delete")) {
-            if (adult_model_remove()) say(r, L"The adult filter model is deleted. Pictures the list doesn't know stay hidden.\n");
-            else fail(r, L"Could not delete the adult filter model (it isn't downloaded, or it is in use).");
+            int row = -1;
+            for (int i = 0; i < model_mgr_count(); i++)
+                if (adult_model_at(model_mgr_adult(i)) == m) row = i;
+            if (row >= 0 && model_mgr_delete(row)) say(r, L"%ls is deleted. The filter now uses %ls.\n", m->name, adult_model()->name);
+            else fail(r, L"Could not delete the model (it isn't downloaded, or it is in use).");
             return;
         }
         if (q->argc > 2) {
-            fail(r, L"Usage: screenplus store adult [model download | model delete]");
+            fail(r, L"Usage: screenplus store adult [model use <key> | model download | model delete]");
             return;
         }
-        int n = adult_list_count();
-        say(r, L"Adult filter: %ls\nList: %d pictures judged%ls\nModel on this PC: %ls\n", g_app.cfg.s.adultFilter ? L"on" : L"off",
-            n, n ? L"" : L" (downloads when the Store opens)",
-            adult_model_ready() ? L"downloaded: pictures the list doesn't know are judged here" : L"not downloaded: pictures the list doesn't know stay hidden");
+        say(r, L"Adult filter: %ls\nModels (use one with: screenplus store adult model use <key>):\n", g_app.cfg.s.adultFilter ? L"on" : L"off");
+        for (int i = 0; i < adult_model_count(); i++) {
+            const AdultModel *a = adult_model_at(i);
+            say(r, L"  %ls %-16ls %-24ls %4.0f MB  %ls\n", a == m ? L"*" : L" ", a->key, a->name, a->size / 1048576.0,
+                adult_model_ready_for(a) ? L"downloaded" : L"not downloaded");
+        }
         const wchar_t *st = adult_status();
         if (st[0]) say(r, L"%ls\n", st);
         return;

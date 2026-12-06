@@ -57,7 +57,7 @@ static const char k_help[] =
     "  apply --default -d N   That display back to the wallpaper for every display\n"
     "  mode [independent|duplicate|span]\n"
     "  store [search <words> | more | get <n>]   The Store: list, search, download\n"
-    "  store adult [model download | model delete]   the adult filter's list; the optional model judges pictures it lacks\n"
+    "  store adult [model use <key> | model download | model delete]   the adult filter's models; the chosen one judges every picture\n"
     "  sharp [agree|licence|file.onnx] SHARP for Make wallpaper cooler (agree: accept Apple's licence, then it downloads; or your own .onnx)\n"
     "\n"
     "Playback\n"

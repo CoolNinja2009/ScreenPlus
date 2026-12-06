@@ -455,3 +455,6 @@ Hide adult wallpapers in the Store	Erotische Hintergründe im Store ausblenden
 Getting the adult filter ready…	Der Jugendschutzfilter wird vorbereitet…
 The adult filter downloads after the current download…	Der Jugendschutzfilter wird nach dem laufenden Download geladen…
 The adult filter couldn't start, so previews stay hidden. See adult.log in the logs folder.	Der Jugendschutzfilter konnte nicht starten, daher bleiben Vorschauen verborgen. Siehe adult.log im Log-Ordner.
+Adult filter · Downloaded · %.1f MB · %ls	Erwachsenenfilter · Heruntergeladen · %.1f MB · %ls
+Adult filter · Not downloaded · %.1f MB · %ls	Erwachsenenfilter · Nicht heruntergeladen · %.1f MB · %ls
+Use	Verwenden

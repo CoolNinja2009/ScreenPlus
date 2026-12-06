@@ -89,7 +89,8 @@ the app with right-click > Open.
 - **Share**: right-click a wallpaper to export it as `.spf`, or a collection as an `.spp` playlist. Opening either
   shows a preview before anything is added. See the [file formats](docs/file-formats.md).
 - **Store**: MotionBGS, Lively, MoeWalls, wallsflow, DesktopHut, Wallhaven and 4K Wallpapers. Adult wallpapers are
-  hidden by judging each preview (Settings, on by default; an 88 MB model downloads the first time).
+  hidden by judging each preview on your PC (Settings, on by default). Pick the model in Settings' model manager:
+  ScreenPlus Filter (15 MB, the default, downloads the first time), Freepik EVA-02, AdamCodd ViT or Falconsai ViT.
 - **Customise**: colours, properties, recordings and Make wallpaper cooler. Depth models (Depth Anything 2 or 3)
   download the first time you pick one.
 - **Settings**: startup, screensaver, pausing, app rules, audio, updates, animations and the Bare window.
@@ -143,7 +144,10 @@ MIT, see [LICENSE](LICENSE). Third-party components are listed in [THIRD_PARTY_N
 - [WebView2 SDK](https://developer.microsoft.com/microsoft-edge/webview2/) (BSD-3-Clause)
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) and [QuickJS-NG](https://github.com/quickjs-ng/quickjs) (MIT), optional
 - [rqbit](https://github.com/ikatson/rqbit) (Apache-2.0), downloaded the first time a magnet link is used
-- [Freepik nsfw_image_detector](https://huggingface.co/Freepik/nsfw_image_detector) (MIT), the Store's adult filter
+- The Store's adult filter models, downloaded when needed: ScreenPlus Filter (distilled from Freepik's), [Freepik
+  nsfw_image_detector](https://huggingface.co/Freepik/nsfw_image_detector) (MIT), [AdamCodd
+  vit-base-nsfw-detector](https://huggingface.co/AdamCodd/vit-base-nsfw-detector) and [Falconsai
+  nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection) (Apache-2.0)
 - [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT) and the depth models, downloaded when first picked:
   Depth Anything V2 Small (Apache-2.0), Base and Large (CC BY-NC 4.0); Depth Anything 3 (Apache-2.0); UperNet
   ConvNeXt-Tiny for motion (MIT)

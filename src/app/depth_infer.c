@@ -1746,36 +1746,36 @@ done:
 
 /* ---------------------------------------------------------------- adult filter (ScreenPlus.exe --adult-filter) */
 
-/* The Store's adult filter (adult_filter.c): Freepik's nsfw_image_detector (EVA-02 Base, MIT; levels neutral, low, medium,
- * high) on the CPU. One picture path per line on stdin (UTF-8), one line back on stdout
- * per path: the probability that it is adult, or -1 when it can't be read. The session stays open while the Store
- * sends pictures; EOF ends the process, so the model's memory goes back to the system. Preprocessing follows the
- * model's timm config: the whole picture squashed to 448 x 448, CLIP's mean and std. The score is Freepik's "low or worse",
- * 1 - P(neutral). */
-#define ADULT_IN 448
-
-static float adult_score(IWICImagingFactory *f, Sess *x, const wchar_t *path)
+/* The Store's adult filter (adult_filter.c), whichever model the user chose (depth.c's k_adultModels); the parent passes
+ * its file, input side, normalisation (CLIP's mean/std, else 0.5/0.5) and class count, class 0 being the safe one. One
+ * picture path per line on stdin (UTF-8), one line back on stdout per path: 1 - P(safe), or -1 when it can't be read.
+ * The session stays open while the Store sends pictures; EOF ends the process, so the model's memory goes back to the
+ * system. The whole picture is squashed to px x px, as every one of these models was trained. */
+static float adult_score(IWICImagingFactory *f, Sess *x, const wchar_t *path, int px, int clipNorm, int classes)
 {
     UINT w = 0, h = 0;
     float score = -1.0f;
     IWICBitmapSource *src = open_upright(f, path, &w, &h);
-    uint8_t *rgb = src ? scaled_rgb(f, src, ADULT_IN, ADULT_IN) : NULL;
-    float *chw = rgb ? (float *)malloc((size_t)ADULT_IN * ADULT_IN * 3 * sizeof(float)) : NULL;
+    uint8_t *rgb = src ? scaled_rgb(f, src, px, px) : NULL;
+    float *chw = rgb ? (float *)malloc((size_t)px * px * 3 * sizeof(float)) : NULL;
     OrtValue *in = NULL, *res = NULL;
     if (chw) {
-        size_t n = (size_t)ADULT_IN * ADULT_IN;
-        static const float mean[3] = { 0.48145466f, 0.4578275f, 0.40821073f }, sd[3] = { 0.26862954f, 0.26130258f, 0.27577711f };
+        size_t n = (size_t)px * px;
+        static const float clipMean[3] = { 0.48145466f, 0.4578275f, 0.40821073f }, clipSd[3] = { 0.26862954f, 0.26130258f, 0.27577711f };
+        static const float halfMean[3] = { 0.5f, 0.5f, 0.5f }, halfSd[3] = { 0.5f, 0.5f, 0.5f };
+        const float *mean = clipNorm ? clipMean : halfMean, *sd = clipNorm ? clipSd : halfSd;
         for (size_t i = 0; i < n; i++)
             for (int c = 0; c < 3; c++) chw[c * n + i] = (rgb[i * 3 + c] / 255.0f - mean[c]) / sd[c];
-        int64_t shape[4] = { 1, 3, ADULT_IN, ADULT_IN };
+        int64_t shape[4] = { 1, 3, px, px };
         ORT(g_o->CreateTensorWithDataAsOrtValue(x->mi, chw, n * 3 * sizeof(float), shape, 4, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, &in));
         const char *inName[] = { "pixel_values" }, *outName[] = { "logits" };
         ORT(g_o->Run(x->s, NULL, inName, (const OrtValue *const *)&in, 1, outName, 1, &res));
         float *lg = NULL;
         ORT(g_o->GetTensorMutableData(res, (void **)&lg));
-        float top = fmaxf(fmaxf(lg[0], lg[1]), fmaxf(lg[2], lg[3])), sum = 0.0f;
-        for (int k = 0; k < 4; k++) sum += expf(lg[k] - top);
-        score = 1.0f - expf(lg[0] - top) / sum;          /* not neutral */
+        float top = lg[0], sum = 0.0f;
+        for (int k = 1; k < classes; k++) top = fmaxf(top, lg[k]);
+        for (int k = 0; k < classes; k++) sum += expf(lg[k] - top);
+        score = 1.0f - expf(lg[0] - top) / sum;          /* not safe */
     }
 done:
     if (res) g_o->ReleaseValue(res);
@@ -1795,23 +1795,22 @@ static int adult_read(char *buf, int cap) { ssize_t n = read(0, buf, (size_t)cap
 static void adult_write(const char *s) { ssize_t n = write(1, s, strlen(s)); (void)n; }
 #endif
 
-int adult_infer_main(void)
+int adult_infer_main(const wchar_t *modelFile, int px, int clipNorm, int classes)
 {
     IWICImagingFactory *f = NULL;
     HMODULE dll = NULL;
     Sess x;
-    wchar_t model[SP_MAX_PATH];
     char line[4 * SP_MAX_PATH];
     int len = 0, rc = 3;
     memset(&x, 0, sizeof x);
     log_init(L"adult");
     HRESULT hrCo = CoInitializeEx(NULL, COINIT_MULTITHREADED);
-    adult_model_file(model, SP_COUNTOF(model));
+    if (!modelFile || !modelFile[0] || px < 32 || px > 1024 || classes < 2 || classes > 16) { rc = 2; goto out; }
     if (FAILED(CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, &IID_IWICImagingFactory, (void **)&f))) goto out;
     if (!(dll = load_runtime())) goto out;
     rc = 4;
-    if (!sess_open(&x, dll, 0, model, 0, ADULT_IN, ADULT_IN)) goto out;
-    LOGI(L"adult: classifier ready (ONNX Runtime %hs)", g_ortVersion);
+    if (!sess_open(&x, dll, 0, modelFile, 0, px, px)) goto out;
+    LOGI(L"adult: classifier ready: %ls (ONNX Runtime %hs)", path_filename(modelFile), g_ortVersion);
     adult_write("ready\n");
     rc = 0;
     for (;;) {
@@ -1828,7 +1827,7 @@ int adult_infer_main(void)
         wchar_t *path = wide_from_utf8(line, -1);
         char out[32];
         double t0 = time_ms();
-        float s = path ? adult_score(f, &x, path) : -1.0f;
+        float s = path ? adult_score(f, &x, path, px, clipNorm, classes) : -1.0f;
         LOGD(L"adult: %.3f in %.0f ms: %ls", s, time_ms() - t0, path ? path_filename(path) : L"?");
         free(path);
         snprintf(out, sizeof out, "%.4f\n", s);

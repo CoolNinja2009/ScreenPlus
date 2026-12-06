@@ -455,3 +455,6 @@ Hide adult wallpapers in the Store	ストアで成人向けの壁紙を非表示
 Getting the adult filter ready…	成人向けフィルターを準備中…
 The adult filter downloads after the current download…	成人向けフィルターは現在のダウンロードの後に取得されます…
 The adult filter couldn't start, so previews stay hidden. See adult.log in the logs folder.	成人向けフィルターを開始できなかったため、プレビューは非表示のままです。ログフォルダーの adult.log を確認してください。
+Adult filter · Downloaded · %.1f MB · %ls	成人向けフィルター · ダウンロード済み · %.1f MB · %ls
+Adult filter · Not downloaded · %.1f MB · %ls	成人向けフィルター · 未ダウンロード · %.1f MB · %ls
+Use	使用

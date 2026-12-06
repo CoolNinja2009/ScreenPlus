@@ -16,7 +16,7 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 
-THRESHOLD = 0.12          # app.h ADULT_THRESHOLD: safe Store art scored under 0.04, suggestive from 0.14
+THRESHOLD = 0.12          # EVA-02's own (depth.c k_adultModels holds each app model's): safe art < 0.04, suggestive from 0.14
 MEAN = np.array([0.48145466, 0.4578275, 0.40821073], np.float32)
 STD = np.array([0.26862954, 0.26130258, 0.27577711], np.float32)
 CLEAN, ADULT = 1, 2

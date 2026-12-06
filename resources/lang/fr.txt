@@ -455,3 +455,6 @@ Hide adult wallpapers in the Store	Masquer les fonds pour adultes dans la Boutiq
 Getting the adult filter ready…	Préparation du filtre adulte…
 The adult filter downloads after the current download…	Le filtre adulte se téléchargera après le téléchargement en cours…
 The adult filter couldn't start, so previews stay hidden. See adult.log in the logs folder.	Le filtre adulte n'a pas pu démarrer, les aperçus restent donc masqués. Voir adult.log dans le dossier des journaux.
+Adult filter · Downloaded · %.1f MB · %ls	Filtre adulte · Téléchargé · %.1f Mo · %ls
+Adult filter · Not downloaded · %.1f MB · %ls	Filtre adulte · Non téléchargé · %.1f Mo · %ls
+Use	Utiliser

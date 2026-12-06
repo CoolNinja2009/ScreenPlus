@@ -1,9 +1,8 @@
 #!/bin/sh
-# The Store adult filter's verdict list, rebuilt every few hours by .github/workflows/adult-crawl.yml (GitHub's machines,
-# never a user's): the newest release's Linux build walks the Store (`screenplus --store-crawl`: the latest cards and
+# A Store crawl judged by Freepik's EVA-02, now only scripts/distil's data (the app judges on the PC since the
+# adult-crawl workflow and its adult-list release were dropped): the newest release's Linux build walks the Store (`screenplus --store-crawl`: the latest cards and
 # common searches, through the app's own site table), adult-judge.py scores the previews the current list lacks with
-# the pinned FP32 model, and writes the merged adult.bin, which the workflow uploads to the adult-list pre-release
-# (adult_filter.c LIST_URL). Ubuntu 24.04 (the tarball needs glibc 2.39), with curl and ffmpeg.
+# the pinned FP32 model, and writes the merged adult.bin. Ubuntu 24.04 (the tarball needs glibc 2.39), with curl and ffmpeg.
 #   adult-crawl.sh <screenplus> <old adult.bin or -> <new adult.bin>
 set -eu
 app=$1 old=$2 dest=$3

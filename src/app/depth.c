@@ -77,12 +77,28 @@
 #define UPS_URL      L"https://huggingface.co/Heliosoph/realesrgan-onnx/resolve/main/realesr-general-x4v3.onnx"
 #define UPS_SIZE     ((int64_t)4871181)
 #define UPS_SHA      "09b757accd747d7e423c1d352b3e8f23e77cc5742d04bae958d4eb8082b76fa4"
-/* The Store's adult filter (adult_filter.c, depth_infer.c's adult_infer_main): Freepik's EVA-02 Base at 448 px (MIT), four
- * levels down to "low" (suggestive), which the earlier binary ViT let through. The user's own FP32 ONNX export, pinned to
- * its commit; int8 was tried and moved some scores by 0.65. Run on the CPU. */
-#define ADULT_URL    L"https://huggingface.co/Cool2009/nsfw-image-detector-onnx/resolve/d15f76a91137a619c6d8578097a748a0759a02bd/model.onnx"
-#define ADULT_SIZE   ((int64_t)358176008)
-#define ADULT_SHA    "8cd4ea30f9b38a89110f855d9adc708b25e039ed19a4445cb734d5335280bed2"
+/* The Store's adult filter models (adult_filter.c, depth_infer.c's adult_infer_main): the user picks one in the model
+ * manager (setting adult_model). Each is pinned (URL at a commit, size, SHA-256) and scored 1 - P(class 0, safe).
+ *   - screenplusfilter (default): an EfficientNet-B2 distilled from Freepik's EVA-02 and three explicit-only detectors,
+ *     with hand labels where they disagreed (scripts/distil); the user's own public repo. FP16, ~16 ms a picture on the
+ *     CPU; 0.02 catches every hand-checked adult picture in its val set.
+ *   - Freepik EVA-02 (MIT): the teacher, FP32 (int8 drifted); 0.12 is Freepik's "low or worse" cut.
+ *   - AdamCodd ViT (Apache-2.0): int8, what 2.9.0 shipped, at its 0.35.
+ *   - Falconsai ViT (Apache-2.0, onnx-community's export): int8, 224 px, at 0.5. */
+static const AdultModel k_adultModels[] = {
+    { L"screenplusfilter", L"ScreenPlus Filter", L"Light and accurate, made for Screen+", L"adult",
+      L"https://huggingface.co/Cool2009/screenplusfilter/resolve/8d9b1372793e6d68790d22d9a7b1558e6a444d65/screenplusfilter.onnx",
+      15455453, "09c38aecf955d458b622683beab28497e623622ecc4fccde53a1987653d224c8", 448, 1, 4, 0.02f },
+    { L"eva02", L"Freepik EVA-02 Filter", L"Large and thorough, slower", L"adult-eva02",
+      L"https://huggingface.co/Cool2009/nsfw-image-detector-onnx/resolve/d15f76a91137a619c6d8578097a748a0759a02bd/model.onnx",
+      358176008, "8cd4ea30f9b38a89110f855d9adc708b25e039ed19a4445cb734d5335280bed2", 448, 1, 4, 0.12f },
+    { L"adamcodd-vit", L"AdamCodd ViT Filter", L"General-purpose detector", L"adult-adamcodd",
+      L"https://huggingface.co/AdamCodd/vit-base-nsfw-detector/resolve/8587de998f441aac03fdd57a85d2e4cb808c7d64/onnx/model_quantized.onnx",
+      88500985, "432763a6899ebc418c55f784b98f90565e5fc694c778d2ffcb0294b12f6a7404", 384, 0, 2, 0.35f },
+    { L"falconsai-vit", L"Falconsai ViT Filter", L"Small input, quickest of the ViTs", L"adult-falconsai",
+      L"https://huggingface.co/onnx-community/nsfw_image_detection-ONNX/resolve/1ceb3c7fe1e9f3f2507e6df577437f23a9149fd5/onnx/model_quantized.onnx",
+      87333629, "d9afb1e057104e6cc8616d174f0f6a8b8b0389c839eea7d5efa4bdf1a77efd27", 224, 0, 2, 0.5f },
+};
 #define INFER_MS     (15 * 60 * 1000)          /* a picture */
 #define VIDEO_MS     (6 * 60 * 60 * 1000)      /* a whole video on a slow machine */
 
@@ -652,19 +668,55 @@ void depth_motion_model_delete(void)
     RemoveDirectoryW(dir);
 }
 
-void adult_model_file(wchar_t *out, size_t cap) { in_depth(out, cap, L"models\\adult\\model.onnx"); }
+BOOL depth_busy_any(void) { return g_job != NULL; }
 
-BOOL adult_model_ready(void)
+int adult_model_count(void) { return (int)SP_COUNTOF(k_adultModels); }
+
+const AdultModel *adult_model_at(int i) { return i >= 0 && i < adult_model_count() ? &k_adultModels[i] : NULL; }
+
+int adult_model_find(const wchar_t *key)
 {
-    wchar_t file[SP_MAX_PATH];
-    adult_model_file(file, SP_COUNTOF(file));
-    return file_is(file, ADULT_SIZE, NULL) && depth_runtime_ready();
+    for (int i = 0; key && i < adult_model_count(); i++)
+        if (str_ieq(key, k_adultModels[i].key)) return i;
+    return -1;
 }
 
-static void adult_model_delete(void)
+const AdultModel *adult_model(void) { return &k_adultModels[SP_MAX(0, adult_model_find(g_app.cfg.s.adultModel))]; }
+
+void adult_model_file_for(const AdultModel *m, wchar_t *out, size_t cap)
+{
+    wchar_t rel[96];
+    str_printf(rel, SP_COUNTOF(rel), L"models\\%ls\\model.onnx", m->dir);
+    in_depth(out, cap, rel);
+}
+
+BOOL adult_model_ready_for(const AdultModel *m)
+{
+    wchar_t file[SP_MAX_PATH];
+    adult_model_file_for(m, file, SP_COUNTOF(file));
+    return file_is(file, m->size, NULL) && depth_runtime_ready();
+}
+
+BOOL adult_model_ready(void) { return adult_model_ready_for(adult_model()); }
+
+BOOL adult_model_choose(const wchar_t *key)
+{
+    int i = adult_model_find(key);
+    if (i < 0) return FALSE;
+    if (!str_ieq(g_app.cfg.s.adultModel, k_adultModels[i].key)) {
+        str_copy(g_app.cfg.s.adultModel, SP_COUNTOF(g_app.cfg.s.adultModel), k_adultModels[i].key);
+        app_save_config();
+        adult_model_changed();
+        PostMessageW(g_app.shellWnd, WM_SP_STORE, 4, 0);   /* the Store judges every card again */
+    }
+    ui_on_config_changed();
+    return TRUE;
+}
+
+static void adult_model_delete(const AdultModel *m)
 {
     wchar_t file[SP_MAX_PATH], dir[SP_MAX_PATH];
-    adult_model_file(file, SP_COUNTOF(file));
+    adult_model_file_for(m, file, SP_COUNTOF(file));
     DeleteFileW(file);
     path_dirname(dir, SP_COUNTOF(dir), file);
     RemoveDirectoryW(dir);
@@ -753,23 +805,27 @@ static const struct {
     { L"da3-large", L"Depth Anything 3 Large", L"Heavyweight, high-accuracy depth", 5, 1093118 + 1381741568 },
     { L"motion",    L"ADE20K Motion Regions",  L"Segments sky, water, and plants", -1, SEG_SIZE },
     { L"upscale",   L"Real-ESRGAN Upscaling",  L"Deblurs and sharpens videos & images", -2, UPS_SIZE },
-    { L"adult",     L"Adult filter",           L"Hides adult wallpapers in the Store", -3, ADULT_SIZE },
 };
-#define MGR_ADULT 8
+#define MGR_ADULT ((int)SP_COUNTOF(k_mgrModels))  /* the adult filter's models follow: k_adultModels */
 
 int model_mgr_count(void)
 {
-    return (int)SP_COUNTOF(k_mgrModels);
+    return MGR_ADULT + adult_model_count();
+}
+
+int model_mgr_adult(int index)
+{
+    return index >= MGR_ADULT && index < model_mgr_count() ? index - MGR_ADULT : -1;
 }
 
 BOOL model_mgr_ready(int index)
 {
+    if (model_mgr_adult(index) >= 0) return adult_model_ready_for(adult_model_at(model_mgr_adult(index)));
     if (index < 0 || index >= (int)SP_COUNTOF(k_mgrModels)) return FALSE;
     int di = k_mgrModels[index].depthIdx;
     if (di >= 0) return depth_model_ready(di);
     if (di == -1) return depth_motion_model_ready();
     if (di == -2) return upscale_model_ready();
-    if (di == -3) return adult_model_ready();
     return FALSE;
 }
 
@@ -785,7 +841,7 @@ int model_mgr_downloading_index(void)
     if (!g_job) return -1;
     if (g_job->fetchKind == 1) return 6;
     if (g_job->fetchKind == 2) return 7;
-    if (g_job->fetchKind == 4) return MGR_ADULT;
+    if (g_job->fetchKind == 4) return MGR_ADULT + g_job->model;
     if (g_job->fetchKind == 0 && !g_job->id[0] && !g_job->outFile[0]) {
         for (int i = 0; i < 6; i++) {
             if (k_mgrModels[i].depthIdx == g_job->model) return i;
@@ -796,6 +852,17 @@ int model_mgr_downloading_index(void)
 
 BOOL model_mgr_get(int index, AppModelInfo *out)
 {
+    const AdultModel *am = adult_model_at(model_mgr_adult(index));
+    if (out && am) {
+        out->index = index;
+        out->key = am->key;
+        out->name = am->name;
+        out->desc = am->desc;
+        out->size = am->size;
+        out->ready = model_mgr_ready(index);
+        out->downloading = (model_mgr_downloading_index() == index);
+        return TRUE;
+    }
     if (!out || index < 0 || index >= (int)SP_COUNTOF(k_mgrModels)) return FALSE;
     out->index = index;
     out->key = k_mgrModels[index].key;
@@ -811,8 +878,9 @@ static DWORD WINAPI worker(LPVOID p);
 
 BOOL model_mgr_download(int index)
 {
-    if (g_job || index < 0 || index >= (int)SP_COUNTOF(k_mgrModels) || model_mgr_ready(index)) return FALSE;
-    int di = k_mgrModels[index].depthIdx;
+    if (g_job || index < 0 || index >= model_mgr_count() || model_mgr_ready(index)) return FALSE;
+    int ai = model_mgr_adult(index), di = ai >= 0 ? -3 : k_mgrModels[index].depthIdx;
+    const wchar_t *name = ai >= 0 ? k_adultModels[ai].name : k_mgrModels[index].name;
     DepthJob *j = (DepthJob *)calloc(1, sizeof *j);
     if (!j) return FALSE;
     j->cancel = CreateEventW(NULL, TRUE, FALSE, NULL);
@@ -825,12 +893,13 @@ BOOL model_mgr_download(int index)
         j->fetchKind = 2;
     } else if (di == -3) {
         j->fetchKind = 4;
+        j->model = ai;
     }
     AcquireSRWLockExclusive(&g_lock);
     g_state.busy = 1;
     g_state.percent = -1;
     g_state.failed = 0;
-    str_printf(g_state.text, SP_COUNTOF(g_state.text), L"Downloading %ls…", k_mgrModels[index].name);
+    str_printf(g_state.text, SP_COUNTOF(g_state.text), L"Downloading %ls…", name);
     g_state.id[0] = 0;
     ReleaseSRWLockExclusive(&g_lock);
     g_job = j;
@@ -852,8 +921,7 @@ BOOL model_mgr_download(int index)
     return TRUE;
 }
 
-BOOL adult_model_fetch(void) { return model_mgr_download(MGR_ADULT); }
-BOOL adult_model_remove(void) { return model_mgr_delete(MGR_ADULT); }
+BOOL adult_model_fetch(void) { return model_mgr_download(MGR_ADULT + SP_MAX(0, adult_model_find(adult_model()->key))); }
 
 BOOL depth_upscale_video_start(const WallpaperEntry *e)
 {
@@ -910,12 +978,26 @@ void depth_upscale_video_auto(void)
 
 BOOL model_mgr_delete(int index)
 {
-    if (index < 0 || index >= (int)SP_COUNTOF(k_mgrModels) || !model_mgr_ready(index) || model_mgr_in_use(index)) return FALSE;
+    if (index < 0 || index >= model_mgr_count() || !model_mgr_ready(index) || model_mgr_in_use(index)) return FALSE;
+    const AdultModel *am = adult_model_at(model_mgr_adult(index));
+    if (am) {
+        int chosen = am == adult_model();
+        if (chosen) adult_model_changed();         /* its child lets the file go */
+        adult_model_delete(am);
+        if (model_mgr_ready(index)) return FALSE;
+        if (chosen) {                              /* the filter moves to a model that is here, else the default */
+            int to = 0;
+            for (int i = 0; i < adult_model_count(); i++)
+                if (adult_model_ready_for(&k_adultModels[i])) { to = i; break; }
+            adult_model_choose(k_adultModels[to].key);
+        }
+        ui_on_config_changed();
+        return TRUE;
+    }
     int di = k_mgrModels[index].depthIdx;
     if (di >= 0) depth_model_delete(di);
     else if (di == -1) depth_motion_model_delete();
     else if (di == -2) upscale_model_delete();
-    else if (di == -3) adult_model_delete();
     if (model_mgr_ready(index)) return FALSE;      /* a failed filesystem delete must not be reported as success */
 
     if (di >= 0 && str_ieq(g_app.cfg.s.depthModel, k_mgrModels[index].key)) {
@@ -1350,11 +1432,12 @@ static void run(DepthJob *j)
     }
     if (j->fetchKind == 4) {
         wchar_t file[SP_MAX_PATH], dir[SP_MAX_PATH];
-        adult_model_file(file, SP_COUNTOF(file));
+        const AdultModel *m = &k_adultModels[j->model];
+        adult_model_file_for(m, file, SP_COUNTOF(file));
         path_dirname(dir, SP_COUNTOF(dir), file);
         dir_create_recursive(dir);
         j->ok = ensure_runtime(j) &&
-                (file_is(file, ADULT_SIZE, ADULT_SHA) || download(j, L"Downloading the adult filter", ADULT_URL, ADULT_SIZE, ADULT_SHA, file));
+                (file_is(file, m->size, m->sha) || download(j, L"Downloading the adult filter", m->url, m->size, m->sha, file));
         if (!j->ok && !cancelled(j)) fail(j, j->error[0] ? j->error : L"Downloading the adult filter failed.");
         return;
     }
@@ -1670,6 +1753,7 @@ void depth_on_event(WPARAM wp, LPARAM lp)
         str_printf(text, SP_COUNTOF(text), L"Real-ESRGAN cache is ready for '%ls'.", e ? e->name : L"the video");
     }
     else if (ok && !j->id[0]) str_copy(text, SP_COUNTOF(text), L"Interactive images are ready.");
+    if (!adultDownload) PostMessageW(g_app.shellWnd, WM_SP_STORE, 2, 0);   /* Store cards waiting for the job to end */
     if (adultDownload) adult_on_fetched(ok, stopped ? L"Cancelled." : j->error);
     else if (ok && text[0] && (!j->autoStart || !j->id[0])) app_notice(NOTICE_INFO, L"%ls", text);
     else if (!ok && !stopped) {

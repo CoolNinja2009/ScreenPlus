@@ -1147,15 +1147,12 @@ void store_on_event(WPARAM wp, LPARAM lp)
         ui_on_status();
         return;
     }
-    if (wp == 2 || wp == 3) {                  /* the filter's state changed (3: the list download ended) */
-        AdultVerdict *v = (AdultVerdict *)lp;
-        int fresh = wp == 3 ? adult_on_list(v && v->verdict) : 1;
-        free(v);
-        if (wp == 2) adult_resume();
-        if (fresh && g_adultOn) {              /* cards the list didn't know: asked again */
+    if (wp == 2 || wp == 4) {                  /* the filter's state changed (4: another model: every card again) */
+        adult_resume();
+        if (g_adultOn) {                       /* cards hidden for want of a model: asked again */
             int any = 0;
             for (int i = 0; i < S.count; i++)
-                if (S.items[i].adult == ADULT_UNLISTED) {
+                if (S.items[i].adult == ADULT_UNLISTED || (wp == 4 && S.items[i].adult != ADULT_UNKNOWN)) {
                     S.items[i].adult = ADULT_UNKNOWN;
                     S.items[i].preview = STORE_NONE;
                     any = 1;

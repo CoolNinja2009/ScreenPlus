@@ -300,6 +300,7 @@ BOOL              model_mgr_in_use(int index);
 BOOL              model_mgr_download(int index);
 BOOL              model_mgr_delete(int index);
 int               model_mgr_downloading_index(void);
+int               model_mgr_adult(int index);    /* the adult filter model a row is (adult_model_at), else -1 */
 /* How well this PC runs a model: level 5 very good .. 1 very hard, 0 can't run; seconds: the estimated time
  * for one picture, or for `videoSeconds` of video when that is > 0. */
 typedef struct DepthEstimate { int level; double seconds; int gpu; } DepthEstimate;
@@ -313,6 +314,7 @@ BOOL depth_make_file(const wchar_t *image, const wchar_t *outPng);   /* a backgr
 BOOL depth_start(const wchar_t *wallpaperId);          /* "" fetches the files only; FALSE: busy or not an image */
 void depth_cancel(void);
 void depth_get(DepthState *out);
+BOOL depth_busy_any(void);                             /* any job runs (one at a time) */
 void depth_revert(const wchar_t *wallpaperId);         /* back to the plain image or video; the depth data is kept */
 void depth_auto(const wchar_t *wallpaperId);           /* "interactive images" setting: cool this wallpaper if it is a new image */
 void depth_auto_all(BOOL fetchMissing);                /* the same for every assigned wallpaper; fetchMissing: the user just switched it on */
@@ -377,24 +379,36 @@ void samples_on_event(WPARAM wp, LPARAM lp);           /* WM_SP_SAMPLES */
 void samples_shutdown(void);
 enum { DEPTH_AUTO = 0, DEPTH_CPU = 1, DEPTH_BENCH = 2, DEPTH_CRASHED = 3 };   /* which processor: see depth_infer.c */
 int  depth_infer_main(const wchar_t *image, const wchar_t *dir, int mode, int wantPng, const wchar_t *model, int video, HWND notify);   /* ScreenPlus.exe --depth */
-int  adult_infer_main(void);                              /* ScreenPlus.exe --adult-filter: depth_infer.c */
+int  adult_infer_main(const wchar_t *model, int size, int clipNorm, int classes);   /* ScreenPlus.exe --adult-filter: depth_infer.c */
 
-/* Store adult filter (adult_filter.c): every Store preview is classified before its card shows it; flagged cards
- * are hidden. The model is depth.c's "adult" (downloaded the first time the Store needs it). */
-#define ADULT_THRESHOLD 0.12f                              /* at or above: hidden (a miss costs more than a hidden card); safe Store art scores < 0.04 */
-enum { ADULT_UNKNOWN = 0, ADULT_CLEAN = 1, ADULT_FLAGGED = 2, ADULT_UNLISTED = 3 };   /* UNLISTED: not in the list, hidden */
-void adult_model_file(wchar_t *out, size_t cap);
-BOOL adult_model_ready(void);                             /* model and ONNX Runtime both verified */
-BOOL adult_model_fetch(void);                             /* starts the download through the model manager */
+/* Store adult filter (adult_filter.c): every Store preview is classified on this PC before its card shows it; flagged
+ * cards are hidden. The model is the user's choice (setting adult_model, depth.c's k_adultModels; screenplusfilter by
+ * default), downloaded the first time the Store needs it, or from the model manager. */
+typedef struct AdultModel {
+    const wchar_t *key, *name, *desc, *dir;   /* dir: under depth\models */
+    const wchar_t *url;
+    int64_t        size;
+    const char    *sha;
+    int            px, clipNorm, classes;     /* input side; CLIP mean/std (else 0.5/0.5); logits, class 0 = safe */
+    float          threshold;                 /* 1 - P(safe) at or above: hidden (a miss costs more than a hidden card) */
+} AdultModel;
+enum { ADULT_UNKNOWN = 0, ADULT_CLEAN = 1, ADULT_FLAGGED = 2, ADULT_UNLISTED = 3 };   /* UNLISTED: not judged (no model), hidden */
+int  adult_model_count(void);
+const AdultModel *adult_model_at(int i);
+int  adult_model_find(const wchar_t *key);                /* -1: unknown */
+const AdultModel *adult_model(void);                      /* the chosen one (unknown key: the default, index 0) */
+void adult_model_file_for(const AdultModel *m, wchar_t *out, size_t cap);
+BOOL adult_model_ready_for(const AdultModel *m);          /* model and ONNX Runtime both there */
+BOOL adult_model_ready(void);                             /* the chosen one */
+BOOL adult_model_fetch(void);                             /* starts the chosen one's download through the model manager */
+BOOL adult_model_choose(const wchar_t *key);              /* sets adult_model (saved), the Store judges again */
 void adult_check(uint32_t key, const wchar_t *picture);   /* answer: WM_SP_STORE wParam 1, lParam an AdultVerdict */
 typedef struct AdultVerdict { uint32_t key; int verdict; } AdultVerdict;   /* ADULT_*; freed by the receiver */
 void adult_on_fetched(int ok, const wchar_t *error);      /* depth.c: the model download ended */
 const wchar_t *adult_status(void);                        /* "" working, else why the Store waits */
 int  adult_title(const wchar_t *title);                    /* the title says it is adult */
-int  adult_list_count(void);                              /* pictures in the downloaded list */
-BOOL adult_model_remove(void);                            /* the model manager's delete */
-void adult_cleanup(void);                                 /* at start: the model nobody chose goes */
-int  adult_on_list(int ok);                               /* WM_SP_STORE 3: the list download ended */
+void adult_cleanup(void);                                 /* at start: earlier models and the old central list go */
+void adult_model_changed(void);                           /* the chosen model changed: new child, new verdicts */
 void adult_resume(void);                                  /* WM_SP_STORE wParam 2: the queue goes on */
 void adult_retry(void);                                   /* after a failed download or start */
 void adult_forget(void);                                  /* the setting went off */
