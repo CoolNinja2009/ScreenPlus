@@ -37,6 +37,8 @@ All	全部
 Allow desktop mouse interaction	允许在桌面上用鼠标交互
 Animations	动画
 Another depth job is running · %.1f MB	另一个深度任务正在运行 · %.1f MB
+Another download is running · %.1f MB	另一个下载正在进行 · %.1f MB
+No filter is 100% perfect	没有任何过滤器是 100% 完美的
 Another screensaver is in use	正在使用其他屏幕保护程序
 Any app	任意应用
 Appearance	外观
@@ -56,6 +58,7 @@ Bounce	弹跳
 Breathe	呼吸
 Brightness	亮度
 Busy with another wallpaper.	正在处理另一张壁纸。
+Another download is running.	另一个下载正在进行。
 Can't run	无法运行
 Can't run: not enough memory	无法运行：内存不足
 Cancel	取消

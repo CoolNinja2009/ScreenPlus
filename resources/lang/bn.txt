@@ -37,6 +37,8 @@ All	সব
 Allow desktop mouse interaction	ডেস্কটপে মাউস ইন্টারঅ্যাকশন চালু করুন
 Animations	অ্যানিমেশন
 Another depth job is running · %.1f MB	আরেকটি ডেপথ কাজ চলছে · %.1f MB
+Another download is running · %.1f MB	আরেকটি ডাউনলোড চলছে · %.1f MB
+No filter is 100% perfect	কোনো ফিল্টারই ১০০% নিখুঁত নয়
 Another screensaver is in use	অন্য একটি স্ক্রিনসেভার ব্যবহৃত হচ্ছে
 Any app	যেকোনো অ্যাপ
 Appearance	চেহারা
@@ -56,6 +58,7 @@ Bounce	লাফানো
 Breathe	নিঃশ্বাস
 Brightness	উজ্জ্বলতা
 Busy with another wallpaper.	অন্য ওয়ালপেপার নিয়ে ব্যস্ত।
+Another download is running.	আরেকটি ডাউনলোড চলছে।
 Can't run	চালানো যাবে না
 Can't run: not enough memory	চালানো যাবে না: মেমরি কম
 Cancel	বাতিল

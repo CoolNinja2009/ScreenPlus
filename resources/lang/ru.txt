@@ -37,6 +37,8 @@ All	Все
 Allow desktop mouse interaction	Разрешить взаимодействие мышью на рабочем столе
 Animations	Анимация
 Another depth job is running · %.1f MB	Выполняется другая задача глубины · %.1f МБ
+Another download is running · %.1f MB	Выполняется другая загрузка · %.1f МБ
+No filter is 100% perfect	Ни один фильтр не идеален на 100%
 Another screensaver is in use	Используется другая заставка
 Any app	Любое приложение
 Appearance	Оформление
@@ -56,6 +58,7 @@ Bounce	Отскок
 Breathe	Дыхание
 Brightness	Яркость
 Busy with another wallpaper.	Занято другими обоями.
+Another download is running.	Выполняется другая загрузка.
 Can't run	Не запускается
 Can't run: not enough memory	Не запускается: мало памяти
 Cancel	Отмена

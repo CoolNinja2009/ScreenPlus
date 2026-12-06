@@ -37,6 +37,8 @@ All	Todos
 Allow desktop mouse interaction	Permitir interação do mouse na área de trabalho
 Animations	Animações
 Another depth job is running · %.1f MB	Outra tarefa de profundidade está em andamento · %.1f MB
+Another download is running · %.1f MB	Outro download está em andamento · %.1f MB
+No filter is 100% perfect	Nenhum filtro é 100% perfeito
 Another screensaver is in use	Outro protetor de tela está em uso
 Any app	Qualquer app
 Appearance	Aparência
@@ -56,6 +58,7 @@ Bounce	Quicar
 Breathe	Respirar
 Brightness	Brilho
 Busy with another wallpaper.	Ocupado com outro papel de parede.
+Another download is running.	Outro download está em andamento.
 Can't run	Não é possível executar
 Can't run: not enough memory	Não é possível executar: memória insuficiente
 Cancel	Cancelar

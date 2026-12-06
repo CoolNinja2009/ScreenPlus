@@ -37,6 +37,8 @@ All	सभी
 Allow desktop mouse interaction	डेस्कटॉप पर माउस इंटरैक्शन की अनुमति दें
 Animations	एनिमेशन
 Another depth job is running · %.1f MB	एक और डेप्थ काम चल रहा है · %.1f MB
+Another download is running · %.1f MB	एक और डाउनलोड चल रहा है · %.1f MB
+No filter is 100% perfect	कोई भी फ़िल्टर 100% सही नहीं है
 Another screensaver is in use	कोई दूसरा स्क्रीनसेवर उपयोग में है
 Any app	कोई भी ऐप
 Appearance	रूप
@@ -56,6 +58,7 @@ Bounce	उछाल
 Breathe	साँस
 Brightness	चमक
 Busy with another wallpaper.	किसी दूसरे वॉलपेपर में व्यस्त।
+Another download is running.	एक और डाउनलोड चल रहा है।
 Can't run	नहीं चल सकता
 Can't run: not enough memory	नहीं चल सकता: मेमोरी कम है
 Cancel	रद्द करें

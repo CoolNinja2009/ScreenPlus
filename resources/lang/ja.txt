@@ -37,6 +37,8 @@ All	すべて
 Allow desktop mouse interaction	デスクトップでのマウス操作を許可
 Animations	アニメーション
 Another depth job is running · %.1f MB	別の深度処理を実行中 · %.1f MB
+Another download is running · %.1f MB	別のダウンロードを実行中 · %.1f MB
+No filter is 100% perfect	100% 完璧なフィルターはありません
 Another screensaver is in use	別のスクリーンセーバーが使用中です
 Any app	すべてのアプリ
 Appearance	外観
@@ -56,6 +58,7 @@ Bounce	バウンド
 Breathe	ブリーズ
 Brightness	明るさ
 Busy with another wallpaper.	別の壁紙を処理中です。
+Another download is running.	別のダウンロードを実行中です。
 Can't run	実行できません
 Can't run: not enough memory	実行できません: メモリ不足
 Cancel	キャンセル

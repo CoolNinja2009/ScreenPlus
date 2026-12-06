@@ -37,6 +37,8 @@ All	అన్నీ
 Allow desktop mouse interaction	డెస్క్‌టాప్‌పై మౌస్ ఇంటరాక్షన్ అనుమతించు
 Animations	యానిమేషన్లు
 Another depth job is running · %.1f MB	మరో డెప్త్ పని నడుస్తోంది · %.1f MB
+Another download is running · %.1f MB	మరో డౌన్‌లోడ్ నడుస్తోంది · %.1f MB
+No filter is 100% perfect	ఏ ఫిల్టర్ కూడా 100% సరైనది కాదు
 Another screensaver is in use	మరో స్క్రీన్‌సేవర్ వాడుకలో ఉంది
 Any app	ఏ యాప్ అయినా
 Appearance	రూపం
@@ -56,6 +58,7 @@ Bounce	ఎగరడం
 Breathe	శ్వాస
 Brightness	ప్రకాశం
 Busy with another wallpaper.	మరో వాల్‌పేపర్‌తో బిజీగా ఉంది.
+Another download is running.	మరో డౌన్‌లోడ్ నడుస్తోంది.
 Can't run	నడపలేము
 Can't run: not enough memory	నడపలేము: మెమరీ సరిపోదు
 Cancel	రద్దు చేయి

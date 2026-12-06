@@ -37,6 +37,8 @@ All	எல்லாம்
 Allow desktop mouse interaction	டெஸ்க்டாப்பில் மவுஸ் இடைவினையை அனுமதி
 Animations	அனிமேஷன்கள்
 Another depth job is running · %.1f MB	மற்றொரு ஆழப் பணி நடக்கிறது · %.1f MB
+Another download is running · %.1f MB	மற்றொரு பதிவிறக்கம் நடக்கிறது · %.1f MB
+No filter is 100% perfect	எந்த வடிகட்டியும் 100% சரியானதல்ல
 Another screensaver is in use	வேறொரு ஸ்கிரீன்சேவர் பயன்பாட்டில் உள்ளது
 Any app	எந்த ஆப்பும்
 Appearance	தோற்றம்
@@ -56,6 +58,7 @@ Bounce	துள்ளல்
 Breathe	மூச்சு
 Brightness	ஒளிர்வு
 Busy with another wallpaper.	வேறொரு வால்பேப்பரில் பணியாக உள்ளது.
+Another download is running.	மற்றொரு பதிவிறக்கம் நடக்கிறது.
 Can't run	இயக்க முடியாது
 Can't run: not enough memory	இயக்க முடியாது: நினைவகம் போதவில்லை
 Cancel	ரத்துசெய்

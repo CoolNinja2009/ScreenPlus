@@ -1747,7 +1747,8 @@ static float toggle_group(Ui *u, float x, float y, float w, const int *idx, cons
 {
     int k[8], m = 0;
     for (int i = 0; i < n && m < 8; i++)
-        if (sf_want(u, labels[i], NULL)) k[m++] = i;
+        if (sf_want(u, labels[i], NULL) || (descs && descs[i] && (sf_has(u, descs[i]) || sf_has(u, tr(descs[i])))))
+            k[m++] = i;                                /* a row's description finds it too */
     if (!m) return y;
     y = sf_place(u, x, y);
     ui_glass(rectf(x, y, w, 62.0f * m), 14, 0, 0);
@@ -2080,12 +2081,14 @@ static void draw_settings(Ui *u, float cx, float cw)
     {
         DepthState ds;
         depth_get(&ds);
+        int dl = model_mgr_downloading_index();
+        if (dl >= 6) ds.busy = 0;              /* a filter/upscale/motion model download isn't this switch's job */
 #ifndef _WIN32                          /* Lively is Windows-only */
         int idx[] = { TOG_HTML_MOUSE, TOG_HTML_SPECTRUM, TOG_URL, TOG_DEPTH_ALL, TOG_ADULT };
         const wchar_t *l[] = { L"Allow desktop mouse interaction", L"Enable audio-reactive spectrum",
                                L"Import wallpapers from web links", L"Make image wallpapers interactive",
                                L"Hide adult wallpapers in the Store" };
-        const wchar_t *d[] = { NULL, NULL, NULL, ds.busy && !ds.id[0] ? ds.text : NULL, NULL };
+        const wchar_t *d[] = { NULL, NULL, NULL, ds.busy && !ds.id[0] ? ds.text : NULL, L"No filter is 100% perfect" };
         int v[] = { s->htmlMouse, s->htmlAudio, s->urlImport, s->depthAll, s->adultFilter };
         y = toggle_group(u, x, y, w, idx, l, d, v, 5);
 #else
@@ -2093,7 +2096,7 @@ static void draw_settings(Ui *u, float cx, float cw)
         const wchar_t *l[] = { L"Allow desktop mouse interaction", L"Enable audio-reactive spectrum",
                                L"Import Lively wallpapers automatically", L"Import wallpapers from web links",
                                L"Make image wallpapers interactive", L"Hide adult wallpapers in the Store" };
-        const wchar_t *d[] = { NULL, NULL, NULL, NULL, ds.busy && !ds.id[0] ? ds.text : NULL, NULL };
+        const wchar_t *d[] = { NULL, NULL, NULL, NULL, ds.busy && !ds.id[0] ? ds.text : NULL, L"No filter is 100% perfect" };
         int v[] = { s->htmlMouse, s->htmlAudio, s->livelyImport, s->urlImport, s->depthAll, s->adultFilter };
         y = toggle_group(u, x, y, w, idx, l, d, v, 6);
 #endif
@@ -2110,6 +2113,7 @@ static void draw_settings(Ui *u, float cx, float cw)
     sf_section(u, L"MODEL MANAGER", L"depth upscaling ai models download delete");
     DepthState modelJob;
     depth_get(&modelJob);
+    int modelFetch = model_mgr_downloading_index() >= 0;   /* the running job is a model download, not a depth job */
     for (int i = 0; i < model_mgr_count(); i++) {
         AppModelInfo mi;
         if (!model_mgr_get(i, &mi)) continue;
@@ -2130,7 +2134,8 @@ static void draw_settings(Ui *u, float cx, float cw)
         } else if (inUse) {
             str_printf(sub, SP_COUNTOF(sub), L"In use by a depth job · %.1f MB", mb);
         } else if (busyOther) {
-            str_printf(sub, SP_COUNTOF(sub), L"Another depth job is running · %.1f MB", mb);
+            str_printf(sub, SP_COUNTOF(sub), modelFetch ? L"Another download is running · %.1f MB"
+                                                        : L"Another depth job is running · %.1f MB", mb);
         } else if (chosen) {
             str_printf(sub, SP_COUNTOF(sub), mi.ready ? L"Adult filter · Downloaded · %.1f MB · %ls" : L"Adult filter · Not downloaded · %.1f MB · %ls", mb, mi.desc);
         } else if (mi.ready) {
@@ -4208,7 +4213,8 @@ static float draw_cooler_section(Ui *u, float x, float y, float w, const Wallpap
     Theme *t = &u->t;
     DepthState st;
     depth_get(&st);
-    int cool = (e->flags & WPFLAG_DEPTH) != 0, mine = !st.id[0] || str_ieq(st.id, e->id);
+    int other = st.busy && !st.id[0] && model_mgr_downloading_index() >= 6;   /* a filter/upscale/motion model download */
+    int cool = (e->flags & WPFLAG_DEPTH) != 0, mine = !other && (!st.id[0] || str_ieq(st.id, e->id));
     int busy = st.busy && mine, failed = !st.busy && st.failed && st.text[0] && mine;
     int n = depth_model_count(), chosen = SP_MAX(0, depth_model_find(g_app.cfg.s.depthModel)), used = depth_entry_model(e);
     double secs = depth_entry_seconds(e);
@@ -4216,6 +4222,7 @@ static float draw_cooler_section(Ui *u, float x, float y, float w, const Wallpap
     if (secs > 0 && depth_model(chosen)->splat) chosen = 0;   /* what a video really gets (depth.c's start) */
     const wchar_t *note = NULL;
     if (failed) note = st.text;
+    else if (other) note = L"Another download is running.";
     else if (st.busy && !mine) note = L"Busy with another wallpaper.";
     else if (cool && !g_app.cfg.s.htmlMouse) note = L"Mouse interaction is off in Settings.";
     else if (!cool && !busy && !depth_ready()) {
@@ -5245,7 +5252,8 @@ void pages_activate(int id, int dbl)
         else if (data == 1) depth_revert(e->id);
         else {
             e->flags &= ~WPFLAG_NOCOOL;      /* asked for by hand: the "interactive images" setting may keep it cool too */
-            depth_start(e->id);
+            if (!depth_start(e->id) && model_mgr_downloading_index() >= 6)
+                app_notice(NOTICE_WARN, L"Another download is running.");
         }
         ui_invalidate();
         break;

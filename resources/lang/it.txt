@@ -37,6 +37,8 @@ All	Tutti
 Allow desktop mouse interaction	Consenti l'interazione del mouse sul desktop
 Animations	Animazioni
 Another depth job is running · %.1f MB	È in corso un'altra elaborazione di profondità · %.1f MB
+Another download is running · %.1f MB	È in corso un altro download · %.1f MB
+No filter is 100% perfect	Nessun filtro è perfetto al 100%
 Another screensaver is in use	È in uso un altro salvaschermo
 Any app	Qualsiasi app
 Appearance	Aspetto
@@ -56,6 +58,7 @@ Bounce	Rimbalzo
 Breathe	Respiro
 Brightness	Luminosità
 Busy with another wallpaper.	Occupato con un altro sfondo.
+Another download is running.	È in corso un altro download.
 Can't run	Impossibile eseguire
 Can't run: not enough memory	Impossibile eseguire: memoria insufficiente
 Cancel	Annulla

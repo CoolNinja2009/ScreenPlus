@@ -37,6 +37,8 @@ All	Alle
 Allow desktop mouse interaction	Mausinteraktion auf dem Desktop erlauben
 Animations	Animationen
 Another depth job is running · %.1f MB	Ein anderer Tiefenauftrag läuft · %.1f MB
+Another download is running · %.1f MB	Ein anderer Download läuft · %.1f MB
+No filter is 100% perfect	Kein Filter ist 100 % perfekt
 Another screensaver is in use	Ein anderer Bildschirmschoner ist aktiv
 Any app	Jede App
 Appearance	Darstellung
@@ -56,6 +58,7 @@ Bounce	Federn
 Breathe	Atmen
 Brightness	Helligkeit
 Busy with another wallpaper.	Mit einem anderen Hintergrund beschäftigt.
+Another download is running.	Ein anderer Download läuft.
 Can't run	Nicht ausführbar
 Can't run: not enough memory	Nicht ausführbar: zu wenig Speicher
 Cancel	Abbrechen

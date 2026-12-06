@@ -37,6 +37,8 @@ All	Todo
 Allow desktop mouse interaction	Permitir interacción del ratón en el escritorio
 Animations	Animaciones
 Another depth job is running · %.1f MB	Hay otra tarea de profundidad en curso · %.1f MB
+Another download is running · %.1f MB	Hay otra descarga en curso · %.1f MB
+No filter is 100% perfect	Ningún filtro es 100 % perfecto
 Another screensaver is in use	Hay otro protector de pantalla en uso
 Any app	Cualquier app
 Appearance	Apariencia
@@ -56,6 +58,7 @@ Bounce	Rebote
 Breathe	Respirar
 Brightness	Brillo
 Busy with another wallpaper.	Ocupado con otro fondo.
+Another download is running.	Hay otra descarga en curso.
 Can't run	No se puede ejecutar
 Can't run: not enough memory	No se puede ejecutar: memoria insuficiente
 Cancel	Cancelar

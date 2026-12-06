@@ -2615,7 +2615,7 @@ static const SettingRow rows[] = {
     { "Slideshow", "night_start", "Night from (hour)", SPI_CLOCK, K_NUMBER, "0 23" },
     { "Library", "lively_auto_import", "Add new Lively packages at launch", SPI_FOLDER, K_TOGGLE, NULL },
     { "Library", "url_import", "Import from web links", SPI_LINK, K_TOGGLE, NULL },
-    { "Library", "adult_filter", "Hide adult wallpapers in the Store", SPI_LOCK, K_TOGGLE, NULL },
+    { "Library", "adult_filter", "Hide adult wallpapers in the Store (no filter is 100% perfect)", SPI_LOCK, K_TOGGLE, NULL },
     { "Library", "interactive_images", "Pictures follow the mouse (depth)", SPI_MOUSE, K_TOGGLE, NULL },
 #ifdef _WIN32
     { "Screensaver", "scr_on", "Use Screen+ as the screensaver", SPI_TILES, K_SCR_ON, NULL },

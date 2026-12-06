@@ -286,7 +286,7 @@ static float te_span(int n)
     DWRITE_TEXT_METRICS m;
     l->lpVtbl->GetMetrics(l, &m);
     l->lpVtbl->Release(l);
-    return m.width;
+    return m.widthIncludingTrailingWhitespace;   /* a trailing space moves the caret */
 }
 
 void te_set_layout(IDWriteTextFormat *f, D2D1_RECT_F r)

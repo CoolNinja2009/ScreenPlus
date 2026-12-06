@@ -37,6 +37,8 @@ All	Tout
 Allow desktop mouse interaction	Autoriser la souris sur le bureau
 Animations	Animations
 Another depth job is running · %.1f MB	Une autre tâche de profondeur est en cours · %.1f Mo
+Another download is running · %.1f MB	Un autre téléchargement est en cours · %.1f Mo
+No filter is 100% perfect	Aucun filtre n'est parfait à 100 %
 Another screensaver is in use	Un autre écran de veille est utilisé
 Any app	N'importe quelle appli
 Appearance	Apparence
@@ -56,6 +58,7 @@ Bounce	Rebond
 Breathe	Respiration
 Brightness	Luminosité
 Busy with another wallpaper.	Occupé avec un autre fond d'écran.
+Another download is running.	Un autre téléchargement est en cours.
 Can't run	Impossible à lancer
 Can't run: not enough memory	Impossible à lancer : mémoire insuffisante
 Cancel	Annuler
