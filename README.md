@@ -2,7 +2,7 @@
 
 <img src="docs/media/logo.png" width="300" alt="Screen+">
 
-Live wallpapers for Windows, Linux and macOS.
+Live wallpapers for Windows and Linux.
 
 [![Release](https://img.shields.io/github/v/release/CoolNinja2009/ScreenPlus?style=flat-square&color=FFA500&label=release)](https://github.com/CoolNinja2009/ScreenPlus/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/CoolNinja2009/ScreenPlus/total?style=flat-square&label=downloads)](https://github.com/CoolNinja2009/ScreenPlus/releases)
@@ -18,7 +18,7 @@ Screen+ sets videos, GIFs, pictures, web pages and programs as your desktop wall
 and stops drawing when the wallpaper is hidden. Most Lively Wallpaper wallpapers work without changes.
 
 **[Download](https://github.com/CoolNinja2009/ScreenPlus/releases/latest)** for Windows 10 or 11 (64-bit)
-or Linux (KDE Plasma 6, Hyprland, or X11 desktops such as XFCE). macOS is in testing.
+or Linux (KDE Plasma 6, Hyprland, or X11 desktops such as XFCE).
 
 ## Features
 
@@ -78,9 +78,6 @@ desktop icons.
 screenplus start
 screenplus import ~/Videos/rain.mp4 --apply
 ```
-
-**macOS (testing):** Apple silicon, macOS 12 or newer. Build it with `bash scripts/build-mac.sh`; the first time, open
-the app with right-click > Open.
 
 ## Usage
 

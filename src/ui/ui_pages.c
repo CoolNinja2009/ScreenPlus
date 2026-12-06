@@ -2107,7 +2107,7 @@ static void draw_settings(Ui *u, float cx, float cw)
         segmented(u, x + w - 18 - 78 * 3, y + 15, HK_WEB_FPS, opts, 3, sel, 78, NULL);
         y += 62 + 10;
     }
-    sf_section(u, L"MODEL MANAGER", L"depth upscaling adult filter ai models download delete");
+    sf_section(u, L"MODEL MANAGER", L"depth upscaling ai models download delete");
     DepthState modelJob;
     depth_get(&modelJob);
     for (int i = 0; i < model_mgr_count(); i++) {

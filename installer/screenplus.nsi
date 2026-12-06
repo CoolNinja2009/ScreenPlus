@@ -532,7 +532,11 @@ FunctionEnd
   Rename "$INSTDIR\samples\${NAME}\${EXE}" "$INSTDIR\samples\${NAME}\${EXE}.old"
   SetOutPath "$INSTDIR\samples\${NAME}"
   File /r "${STAGE}\samples\${NAME}\*.*"
-  Delete "$INSTDIR\samples\${NAME}\${EXE}.old"
+  ${If} ${FileExists} "$INSTDIR\samples\${NAME}\${EXE}"
+    Delete "$INSTDIR\samples\${NAME}\${EXE}.old"
+  ${Else}                               ; the new copy didn't land (locked, blocked): keep the old one, never none
+    Rename "$INSTDIR\samples\${NAME}\${EXE}.old" "$INSTDIR\samples\${NAME}\${EXE}"
+  ${EndIf}
 !macroend
 
 ; ------------------------------------------------------------------ install

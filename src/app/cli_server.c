@@ -1074,6 +1074,7 @@ static void cmd_store(Reply *r, const Req *q)
         }
         if (str_ieq(act, L"download")) {
             if (adult_model_ready()) say(r, L"%ls is already downloaded.\n", m->name);
+            else if (adult_model_at(model_mgr_adult(model_mgr_downloading_index())) == m) say(r, L"%ls is downloading. See: screenplus store adult\n", m->name);
             else if (adult_model_fetch()) say(r, L"Downloading %ls (%.0f MB). See: screenplus store adult\n", m->name, m->size / 1048576.0);
             else fail(r, L"The download could not start. Another model job may be running.");
             return;
