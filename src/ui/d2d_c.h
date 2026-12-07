@@ -35,7 +35,9 @@ struct ID2D1SolidColorBrush { const ID2D1SolidColorBrushVtbl *lpVtbl; };
 
 typedef struct ID2D1BitmapBrushVtbl {
     SP_D2D_BRUSH(ID2D1BitmapBrush)
-    void *SetExtendModeX, *SetExtendModeY, *SetInterpolationMode;
+    void (STDMETHODCALLTYPE *SetExtendModeX)(ID2D1BitmapBrush *, D2D1_EXTEND_MODE);
+    void (STDMETHODCALLTYPE *SetExtendModeY)(ID2D1BitmapBrush *, D2D1_EXTEND_MODE);
+    void *SetInterpolationMode;
     void (STDMETHODCALLTYPE *SetBitmap)(ID2D1BitmapBrush *, ID2D1Bitmap *);
     void *GetExtendModeX, *GetExtendModeY, *GetInterpolationMode, *GetBitmap;
 } ID2D1BitmapBrushVtbl;
@@ -130,3 +132,5 @@ static const IID SP_IID_ID2D1Factory = { 0x06152247, 0x6f50, 0x465a, { 0x92, 0x4
 #define ID2D1BitmapBrush_SetTransform(T, a)                   ((T)->lpVtbl->SetTransform(T, a))
 #define ID2D1BitmapBrush_SetOpacity(T, a)                     ((T)->lpVtbl->SetOpacity(T, a))
 #define ID2D1BitmapBrush_SetBitmap(T, a)                      ((T)->lpVtbl->SetBitmap(T, a))
+#define ID2D1BitmapBrush_SetExtendModeX(T, a)                 ((T)->lpVtbl->SetExtendModeX(T, a))
+#define ID2D1BitmapBrush_SetExtendModeY(T, a)                 ((T)->lpVtbl->SetExtendModeY(T, a))

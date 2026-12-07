@@ -20,7 +20,7 @@ typedef struct D2D1_HWND_RENDER_TARGET_PROPERTIES { HWND hwnd; D2D1_SIZE_U pixel
 typedef uint32_t UINT32;
 
 enum { DXGI_FORMAT_B8G8R8A8_UNORM = 87, D2D1_ALPHA_MODE_PREMULTIPLIED = 1, D2D1_ALPHA_MODE_IGNORE = 3,
-       D2D1_RENDER_TARGET_TYPE_DEFAULT = 0, D2D1_PRESENT_OPTIONS_NONE = 0, D2D1_EXTEND_MODE_CLAMP = 0,
+       D2D1_RENDER_TARGET_TYPE_DEFAULT = 0, D2D1_PRESENT_OPTIONS_NONE = 0, D2D1_EXTEND_MODE_CLAMP = 0, D2D1_EXTEND_MODE_MIRROR = 2,
        D2D1_BITMAP_INTERPOLATION_MODE_LINEAR = 1, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE = 0, D2D1_DRAW_TEXT_OPTIONS_CLIP = 2,
        D2D1_TEXT_ANTIALIAS_MODE_DEFAULT = 0, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE = 2, DWRITE_MEASURING_MODE_NATURAL = 0,
        D2D1_FACTORY_TYPE_SINGLE_THREADED = 0, DWRITE_FACTORY_TYPE_SHARED = 0, DWRITE_FONT_STYLE_NORMAL = 0,
@@ -110,6 +110,8 @@ HRESULT ID2D1RenderTarget_CreateBitmapBrush(ID2D1RenderTarget *t, ID2D1Bitmap *b
 void    ID2D1BitmapBrush_SetBitmap(ID2D1BitmapBrush *b, ID2D1Bitmap *bmp);
 void    ID2D1BitmapBrush_SetTransform(ID2D1BitmapBrush *b, const D2D1_MATRIX_3X2_F *m);
 void    ID2D1BitmapBrush_SetOpacity(ID2D1BitmapBrush *b, float o);
+void    ID2D1BitmapBrush_SetExtendModeX(ID2D1BitmapBrush *b, int mode);   /* one mode for both axes on Cairo */
+void    ID2D1BitmapBrush_SetExtendModeY(ID2D1BitmapBrush *b, int mode);
 void    ID2D1Bitmap_Release(ID2D1Bitmap *b);
 
 /* For ui_sdl.c: the finished frame (BGRA, premultiplied) and its size in pixels. */

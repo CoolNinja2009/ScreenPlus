@@ -244,6 +244,8 @@ void         ui_refresh_theme(void);
 void         ui_draw_thumb(const WallpaperEntry *e, D2D1_RECT_F r, float radius, int large);
 /* The whole picture (aspect: its width / height) stretched over r, as a layout shows it; FALSE: not loaded yet. */
 BOOL         ui_draw_thumb_stretch(const WallpaperEntry *e, D2D1_RECT_F r, float aspect, float opacity);
+BOOL         ui_draw_thumb_border(const WallpaperEntry *e, D2D1_RECT_F pic, D2D1_RECT_F cv, D2D1_RECT_F cover, float aspect,
+                                  int fill);
 const wchar_t *ui_type_icon(WallpaperType t);
 
 /* widgets */

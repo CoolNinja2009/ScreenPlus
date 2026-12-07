@@ -21,6 +21,7 @@ struct ID2D1Brush {
     ID2D1Bitmap        *bmp;       /* a bitmap brush; holds a reference */
     D2D1_MATRIX_3X2_F   m;
     float               opacity;
+    int                 extend;    /* D2D1_EXTEND_MODE_* (Cairo has one for both axes) */
 };
 
 struct ID2D1RenderTarget {
@@ -330,6 +331,8 @@ void ID2D1BitmapBrush_SetBitmap(ID2D1BitmapBrush *b, ID2D1Bitmap *bmp)
 }
 void ID2D1BitmapBrush_SetTransform(ID2D1BitmapBrush *b, const D2D1_MATRIX_3X2_F *m) { b->m = *m; }
 void ID2D1BitmapBrush_SetOpacity(ID2D1BitmapBrush *b, float o) { b->opacity = o; }
+void ID2D1BitmapBrush_SetExtendModeX(ID2D1BitmapBrush *b, int mode) { b->extend = mode; }
+void ID2D1BitmapBrush_SetExtendModeY(ID2D1BitmapBrush *b, int mode) { b->extend = mode; }
 
 /* ------------------------------------------------------------------ drawing */
 
@@ -346,7 +349,7 @@ static void use_brush(cairo_t *cr, const ID2D1Brush *b)
     cairo_matrix_invert(&m);            /* a pattern's matrix maps the page back to the picture */
     cairo_pattern_set_matrix(p, &m);
     cairo_pattern_set_filter(p, CAIRO_FILTER_BILINEAR);
-    cairo_pattern_set_extend(p, CAIRO_EXTEND_PAD);
+    cairo_pattern_set_extend(p, b->extend == D2D1_EXTEND_MODE_MIRROR ? CAIRO_EXTEND_REFLECT : CAIRO_EXTEND_PAD);
 }
 
 static void round_path(cairo_t *cr, const D2D1_RECT_F *r, float rad)

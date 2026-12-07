@@ -3944,11 +3944,11 @@ static float draw_wp_layout_section(Ui *u, float x, float y, float w, const Wall
     ui_pop_clip();
     ui_push_clip(cv);
     ui_rrect(cv, 0, fill == LFILL_COLOR ? col(c, 1.0f) : col(0x000000, 1.0f));
-    if (fill == LFILL_BLUR || fill == LFILL_MIRROR || fill == LFILL_EDGES) {   /* a hint of what fills */
+    if (fill == LFILL_BLUR || fill == LFILL_MIRROR || fill == LFILL_EDGES) {   /* the border as the wallpaper draws it */
         float cover[4];
         layout_rect(NULL, cus.srcW, cus.srcH, dw, dh, cover);
-        ui_draw_thumb_stretch(e, rectf(cv.left + cover[0] * cw, cv.top + cover[1] * ch, cover[2] * cw, cover[3] * ch), aspect,
-                              fill == LFILL_BLUR ? 0.3f : 0.5f);
+        ui_draw_thumb_border(e, pic, cv, rectf(cv.left + cover[0] * cw, cv.top + cover[1] * ch, cover[2] * cw, cover[3] * ch),
+                             aspect, fill);
     }
     if (!ui_draw_thumb_stretch(e, pic, aspect, 1.0f)) ui_rrect(pic, 0, t->chip);
     ui_pop_clip();

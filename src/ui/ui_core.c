@@ -1434,26 +1434,39 @@ static Thumb *thumb_get(const wchar_t *id, int large)
 }
 
 /* Like ui_draw_thumb's large one, but asked for in the picture's own shape (a thumbnail is a cover crop of the size
- * asked for) and drawn stretched over r. */
-BOOL ui_draw_thumb_stretch(const WallpaperEntry *e, D2D1_RECT_F r, float aspect, float opacity)
+ * asked for) and drawn stretched over r, painting `paint` with it: past r the bitmap brush clamps (the picture's edges
+ * stretched) or mirrors, as the wallpaper's Edges and Mirror borders do. tiny asks for a thumbnail 32 px across in its
+ * own slot, which stretched looks like the Blur border's blurred picture. */
+static BOOL thumb_paint(const WallpaperEntry *e, D2D1_RECT_F r, D2D1_RECT_F paint, float aspect, float opacity,
+                        int mirror, int tiny)
 {
     Ui *u = g_ui;
     float rw = r.right - r.left, rh = r.bottom - r.top;
-    Thumb *th = thumb_get(e->id, 1);
+    Thumb *th = thumb_get(e->id, tiny ? 2 : 1);
     if (!th || aspect <= 0.0f || rw < 1.0f || rh < 1.0f) return FALSE;
     th->used = u->frame;
-    float big = SP_MAX(rw, rh) * u->scale;
+    float big = tiny ? 32.0f : SP_MAX(rw, rh) * u->scale;
     int pw = ((int)(aspect >= 1.0f ? big : big * aspect) + 15) & ~15, ph = ((int)(aspect >= 1.0f ? big / aspect : big) + 15) & ~15;
     pw = SP_CLAMP(pw, 16, 1024);
     ph = SP_CLAMP(ph, 16, 1024);
-    if (th->state == 2 && (pw > th->reqW * 5 / 4 || ph > th->reqH * 5 / 4 ||
-                           fabsf((float)th->reqW / SP_MAX(th->reqH, 1) - (float)pw / ph) > 0.03f * pw / ph)) th->state = 0;
+    /* One thumbnail serves every size drawn in a frame (the layout editor draws the picture and the display's cover):
+     * ask again only for a bigger one or another shape, judged against the shape itself (rounding to 16 px shifts a
+     * small request's shape by more than the tolerance, and sizes asked in turn would replace each other forever). */
+    if (th->state == 2 && th->reqW > 0 && th->reqH > 0) {
+        float had = (float)th->reqW / th->reqH, slack = 0.03f + 16.0f / SP_MIN(th->reqW, th->reqH);
+        if (fabsf(had - aspect) > slack * aspect) th->state = 0;
+        else if (pw > th->reqW * 5 / 4 || ph > th->reqH * 5 / 4) {
+            th->state = 0;
+            pw = SP_MAX(pw, th->reqW);
+            ph = SP_MAX(ph, th->reqH);
+        }
+    }
     if (th->state == 1 && (th->reqW <= 0 || th->reqH <= 0)) th->state = 0;   /* a request that was never sent */
     if (th->state == 0) {
         th->state = 1;
         th->reqW = pw;
         th->reqH = ph;
-        thumbs_request(e, pw, ph, 1);
+        thumbs_request(e, pw, ph, tiny ? 2 : 1);
     }
     if (th->state != 2 || !th->brush) return FALSE;
     if (th->frameCount > 1) {
@@ -1466,8 +1479,29 @@ BOOL ui_draw_thumb_stretch(const WallpaperEntry *e, D2D1_RECT_F r, float aspect,
     D2D1_MATRIX_3X2_F m = { rw / th->w, 0, 0, rh / th->h, r.left, r.top };
     ID2D1BitmapBrush_SetTransform(th->brush, &m);
     ID2D1BitmapBrush_SetOpacity(th->brush, u->alpha * opacity);
-    ID2D1RenderTarget_FillRectangle(RT, &r, (ID2D1Brush *)th->brush);
+    if (mirror) {
+        ID2D1BitmapBrush_SetExtendModeX(th->brush, D2D1_EXTEND_MODE_MIRROR);
+        ID2D1BitmapBrush_SetExtendModeY(th->brush, D2D1_EXTEND_MODE_MIRROR);
+    }
+    ID2D1RenderTarget_FillRectangle(RT, &paint, (ID2D1Brush *)th->brush);
+    if (mirror) {
+        ID2D1BitmapBrush_SetExtendModeX(th->brush, D2D1_EXTEND_MODE_CLAMP);
+        ID2D1BitmapBrush_SetExtendModeY(th->brush, D2D1_EXTEND_MODE_CLAMP);
+    }
     return TRUE;
+}
+
+BOOL ui_draw_thumb_stretch(const WallpaperEntry *e, D2D1_RECT_F r, float aspect, float opacity)
+{
+    return thumb_paint(e, r, r, aspect, opacity, 0, 0);
+}
+
+/* The layout editor's border: fill (LFILL_*) over the display rect cv around the picture at pic, cover being the
+ * picture covering the display (what Blur blurs). */
+BOOL ui_draw_thumb_border(const WallpaperEntry *e, D2D1_RECT_F pic, D2D1_RECT_F cv, D2D1_RECT_F cover, float aspect, int fill)
+{
+    if (fill == LFILL_BLUR) return thumb_paint(e, cover, cover, aspect, 0.6f, 0, 1);
+    return thumb_paint(e, pic, cv, aspect, 1.0f, fill == LFILL_MIRROR, 0);
 }
 
 void ui_draw_thumb(const WallpaperEntry *e, D2D1_RECT_F r, float radius, int large)
