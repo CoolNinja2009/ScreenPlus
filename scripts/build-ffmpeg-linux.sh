@@ -10,8 +10,10 @@
 # beside screenplus-depth.so (its RUNPATH). Shared, like the Windows DLLs, so the LGPL libraries stay replaceable.
 set -euo pipefail
 
-FFMPEG_VERSION=8.1.3
-FFMPEG_SHA256=7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3
+# Keep level with Fedora's ffmpeg-free: its libavfilter.pc (pulled in by mpv.pc) asks for libavcodec >= its own micro
+# version, and this build comes first on PKG_CONFIG_PATH, so an older one here makes "mpv" not found.
+FFMPEG_VERSION=8.1.4
+FFMPEG_SHA256=8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
 PREFIX=$(realpath -m "${1:?prefix}")
 WORK=$PREFIX.src
 JOBS=$(nproc 2>/dev/null || echo 4)

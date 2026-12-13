@@ -15,7 +15,10 @@ Screen+ uses the FFmpeg libraries `avformat-62.dll`, `avcodec-62.dll`, `avutil-6
   tarball above.
 - The libraries are dynamically linked (delay-loaded) and may be replaced: drop in any
   ABI-compatible FFmpeg 8.x build of the same major versions next to `ScreenPlus.exe`.
-- Linux: the Fedora `.rpm` and the Ubuntu `.deb` ship the same release as `libavformat.so.62`, `libavcodec.so.62`,
+- Linux: the Fedora `.rpm` and the Ubuntu `.deb` ship FFmpeg 8.1.4
+  (<https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz>, SHA-256
+  `8155BDAF6640BFCEC206D543A152832D1737A225EB64EDF7D9E4F912F0F04BAC`; the same branch, kept level with
+  Fedora's own) as `libavformat.so.62`, `libavcodec.so.62`,
   `libavutil.so.60`, `libswscale.so.9` and `libswresample.so.6` in `/usr/lib/screenplus/ffmpeg/`
   (with `COPYING.LGPLv2.1`), built by `scripts/build-ffmpeg-linux.sh` (also LGPL only), dynamically
   linked and replaceable in the same way. The other Linux packages use the system's FFmpeg.
