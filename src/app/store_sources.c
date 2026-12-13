@@ -641,16 +641,19 @@ static BOOL dh_detail_url(const StoreItem *it, wchar_t *url, size_t cap)
     return TRUE;
 }
 
-/* Its own Download button links the file itself: <a href="https://media.desktophut.com/files/<file>" download=…
- * id="primaryDownloadBtn" …> … MP4 Video · 3840x2160 · 14.51 MB … </a> (www. before 2026-11). Key: the extension when
- * the file is named after the card's image (newer uploads), else the file's own name (older ones: "<10 digits>.mp4"). */
+/* Its own Download button links the file itself: <a href="https://<sub>.desktophut.com/files/<file>" download=…
+ * id="primaryDownloadBtn" …> … MP4 Video · 3840x2160 · 14.51 MB … </a>. The subdomain differs per upload (2026-12: older
+ * "<10 digits>.mp4" files on media., newer ones named after the card's image on www., where media. 404s them), so the
+ * key keeps the page's own: "<sub>/<file>". */
 static int dh_detail(const char *html, int len, StoreItem *it)
 {
     static const char files[] = "desktophut.com/files/";
-    const char *end = html + len, *f = NULL, *fe = NULL, *te = NULL, *ae = NULL, *z = NULL;
+    const char *end = html + len, *s = NULL, *f = NULL, *fe = NULL, *te = NULL, *ae = NULL, *z = NULL;
     for (const char *p = after(html, end, files); p && !f; p = after(p, end, files)) {
         const char *ve = until(p, end, '"'), *ve2 = until(ve, end, '>');
         if (ve2 && find(ve, ve2, " id=\"primaryDownloadBtn\"")) {
+            s = p - (sizeof files - 1);             /* back over "<sub>." to "https://" */
+            while (s > html && (is_slug(s[-1]) || s[-1] == '.')) s--;
             f = p;
             fe = ve;
             te = ve2;
@@ -658,18 +661,16 @@ static int dh_detail(const char *html, int len, StoreItem *it)
         }
     }
     it->varCount = 0;
-    if (!f || !ae) return 0;
-    char name[128];
-    const char *stem = strrchr(it->media, '.');
-    if (fe - f >= (ptrdiff_t)sizeof name) return 0;
-    copy_of(f, fe, name, sizeof name);
-    const char *ext = strrchr(name, '.');
-    if (!ext || (strcmp(ext, ".mp4") && strcmp(ext, ".webm")) || strpbrk(name, "/?&% ")) return 0;
+    if (!f || !ae || s - html < 8 || memcmp(s - 8, "https://", 8)) return 0;
+    const char *dom = f - (sizeof files - 1);       /* "desktophut.com": s..dom is "<sub>." or nothing */
+    if (dom != s && dom[-1] != '.') return 0;
     StoreVariant v;
     ZeroMemory(&v, sizeof v);
-    if (stem && ext - name == stem - it->media && !memcmp(name, it->media, (size_t)(ext - name))) strcpy_s(v.key, sizeof v.key, ext + 1);
-    else if (strlen(name) < sizeof v.key) strcpy_s(v.key, sizeof v.key, name);
-    else return 0;
+    int sub = dom == s ? 0 : (int)(dom - 1 - s);
+    if (sub + 1 + (fe - f) >= (ptrdiff_t)sizeof v.key) return 0;
+    snprintf(v.key, sizeof v.key, "%.*s/%.*s", sub, s, (int)(fe - f), f);
+    const char *name = v.key + sub + 1, *ext = strrchr(name, '.');
+    if (!ext || (strcmp(ext, ".mp4") && strcmp(ext, ".webm")) || strpbrk(name, "/?&% ")) return 0;
     for (const char *d = te; d < ae && !v.w; d++)
         if (is_digit(*d) && !is_digit(d[-1]) && res_at(d, ae, &v.w, &v.h)) z = after(d, ae, "\xC2\xB7 ");
     v.mb = size_mb(z, ae);
@@ -690,10 +691,11 @@ static void dh_preview(const StoreItem *it, int big, int webp, wchar_t *url, siz
 
 static BOOL dh_file(const StoreItem *it, const StoreVariant *v, wchar_t *url, size_t cap)
 {
-    const char *stem = strrchr(it->media, '.');
-    if (strchr(v->key, '.')) str_printf(url, cap, L"https://media.desktophut.com/files/%hs", v->key);
-    else if (stem) str_printf(url, cap, L"https://media.desktophut.com/files/%.*hs.%hs", (int)(stem - it->media), it->media, v->key);
-    else return FALSE;
+    const char *name = strchr(v->key, '/');        /* "<sub>/<file>" from dh_detail */
+    (void)it;
+    if (!name) return FALSE;
+    if (name == v->key) str_printf(url, cap, L"https://desktophut.com/files/%hs", name + 1);
+    else str_printf(url, cap, L"https://%.*hs.desktophut.com/files/%hs", (int)(name - v->key), v->key, name + 1);
     return TRUE;
 }
 
