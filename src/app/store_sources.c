@@ -833,7 +833,12 @@ static void fk_parse(const StoreQuery *q, int page, const char *tag, const char 
             if (it) {
                 copy_of(hv + 1, he - 5, it->ref, sizeof it->ref);
                 copy_of(id, he - 5, it->media, sizeof it->media);
-                strcpy_s(it->extra, sizeof it->extra, find(p, ce, ".png\"") || find(p, ce, ".png ") ? "png" : "jpg");
+                {   /* the thumbnail's own extension (jpg, jpeg or png), from /images/walls/thumbs…/<id>.<ext> */
+                    const char *th = after(p, ce, "/images/walls/thumbs"), *x = th ? until(th, ce, '"') : NULL, *dot = x;
+                    while (dot && dot > th && dot[-1] != '.' && dot[-1] != '/') dot--;
+                    if (dot && dot > th && dot[-1] == '.' && x - dot <= 4) copy_of(dot, x, it->extra, sizeof it->extra);
+                    else strcpy_s(it->extra, sizeof it->extra, find(p, ce, ".png\"") || find(p, ce, ".png ") ? "png" : "jpg");
+                }
                 if (te - t > 10 && !memcmp(te - 10, " Wallpaper", 10)) te -= 10;
                 text_of(t, te, it->title, SP_COUNTOF(it->title));
                 if (kw && fk_keyword(kw, kwe, "8K")) str_copy(it->badge, SP_COUNTOF(it->badge), L"8K");
