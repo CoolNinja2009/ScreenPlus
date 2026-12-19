@@ -26,6 +26,7 @@
 #define WM_SP_PPTX          (WM_APP + 68)   /* wParam 1: a PowerPoint job finished (lParam: the job; pptx.c) */
 #define WM_SP_ENGINE_RESYNC (WM_APP + 71)   /* the engine connected after commands went unsent */
 #define WM_SP_FORMAT        (WM_APP + 72)   /* playlist export completed (lParam: worker result) */
+#define WM_SP_GAMES         (WM_APP + 73)   /* wParam 0: progress, 1: download finished (lParam: the job) */
 
 enum { NOTICE_NONE = 0, NOTICE_INFO, NOTICE_WARN, NOTICE_ERROR };
 
@@ -377,6 +378,19 @@ void pptx_on_event(WPARAM wp, LPARAM lp);              /* WM_SP_PPTX */
 void pptx_shutdown(void);                              /* quitting: running jobs stop */
 void samples_on_event(WPARAM wp, LPARAM lp);           /* WM_SP_SAMPLES */
 void samples_shutdown(void);
+
+/* games.c: the Games playlist, downloaded from the latest release into <data>\games (collection GAMES_COLLECTION). */
+typedef struct GamesState {
+    int     busy;
+    int     percent;            /* download, -1: unknown */
+    wchar_t text[300];          /* the last error, or the progress */
+} GamesState;
+BOOL games_download(const wchar_t *zip, BOOL user);   /* zip: a games zip on disk instead of the release's (NULL) */
+void games_get(GamesState *out);
+int  games_count(void);                                /* library entries marked WPFLAG_GAME */
+void games_dir(wchar_t *out, size_t cap);
+void games_on_event(WPARAM wp, LPARAM lp);             /* WM_SP_GAMES */
+void games_shutdown(void);
 enum { DEPTH_AUTO = 0, DEPTH_CPU = 1, DEPTH_BENCH = 2, DEPTH_CRASHED = 3 };   /* which processor: see depth_infer.c */
 int  depth_infer_main(const wchar_t *image, const wchar_t *dir, int mode, int wantPng, const wchar_t *model, int video, HWND notify);   /* ScreenPlus.exe --depth */
 int  adult_infer_main(const wchar_t *model, int size, int clipNorm, int classes);   /* ScreenPlus.exe --adult-filter: depth_infer.c */

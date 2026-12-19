@@ -1,0 +1,11 @@
+{
+  "AppVersion": "1.0.0.0",
+  "Title": "Racer",
+  "Desc": "Arrow keys to drive, or hold left click to steer.",
+  "Author": "Jake Gordon",
+  "License": "MIT",
+  "Contact": "https://github.com/jakesgordon/javascript-racer",
+  "Type": 1,
+  "Arguments": null,
+  "FileName": "index.html"
+}

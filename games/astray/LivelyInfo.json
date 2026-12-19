@@ -1,0 +1,11 @@
+{
+  "AppVersion": "1.0.0.0",
+  "Title": "Astray",
+  "Desc": "Arrow keys, or hold left click, to roll to the exit.",
+  "Author": "Rye Terrell (wwwtyro)",
+  "License": "Unlicense",
+  "Contact": "https://github.com/wwwtyro/Astray",
+  "Type": 1,
+  "Arguments": null,
+  "FileName": "index.html"
+}

@@ -117,7 +117,7 @@ set(SOURCES
     src/renderer/html/html_renderer.c src/renderer/html/wallpaper_api.c
     src/renderer/app/app_renderer.c
     src/app/app.c src/app/supervisor.c src/app/startup.c src/app/library.c src/app/preview_capture.c
-    src/app/cli_server.c src/app/file_format.c src/app/url_import.c src/app/remux.c src/app/depth.c src/app/depth_infer.c src/app/webvideo.c src/app/store.c src/app/adult_filter.c src/app/update.c src/app/samples_update.c src/app/rotate.c src/app/pptx.c
+    src/app/cli_server.c src/app/file_format.c src/app/url_import.c src/app/remux.c src/app/depth.c src/app/depth_infer.c src/app/webvideo.c src/app/store.c src/app/adult_filter.c src/app/update.c src/app/samples_update.c src/app/games.c src/app/rotate.c src/app/pptx.c
     src/app/store_sources.c
     src/tray/tray.c
     src/ui/ui_core.c src/ui/ui_pages.c src/ui/textedit.c src/ui/thumbs.c src/ui/identify.c
@@ -190,6 +190,31 @@ foreach(f IN LISTS SAMPLE_FILES)
     string(APPEND _manifest ",\n\"${_r}\":\"${_h}\"")
 endforeach()
 string(SHA256 SAMPLES_ID "${_ids}")
+# Games: ScreenPlus-<version>-games.zip (a release asset) is `games/`, one folder per game (LivelyInfo.json pages);
+# the Library's Games chip downloads it (games.c) into the collection Games. Packed when a game file changes.
+file(GLOB_RECURSE GAME_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/games/*")
+file(GLOB GAME_DIRS LIST_DIRECTORIES true RELATIVE "${CMAKE_SOURCE_DIR}/games" "${CMAKE_SOURCE_DIR}/games/*")
+list(SORT GAME_DIRS)
+set(GAMES_ZIP "${CMAKE_BINARY_DIR}/ScreenPlus-${SCREENPLUS_VERSION}-games.zip")
+string(SHA256 GAMES_LIST "${GAME_FILES}")
+set(GAMES_PACK OFF)
+if(GAME_DIRS AND (NOT EXISTS "${GAMES_ZIP}" OR NOT GAMES_LIST STREQUAL "${GAMES_PACKED_LIST}"))
+    set(GAMES_PACK ON)
+endif()
+foreach(f IN LISTS GAME_FILES)
+    if("${f}" IS_NEWER_THAN "${GAMES_ZIP}")
+        set(GAMES_PACK ON)
+    endif()
+endforeach()
+if(GAMES_PACK)
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${GAMES_ZIP}" --format=zip "--mtime=2000-01-01 00:00:00 UTC"
+                            -- ${GAME_DIRS}
+                    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/games" RESULT_VARIABLE GAMES_RC)
+    if(GAMES_RC)
+        message(FATAL_ERROR "Could not pack the games into ${GAMES_ZIP}")
+    endif()
+    set(GAMES_PACKED_LIST "${GAMES_LIST}" CACHE INTERNAL "")
+endif()
 # ScreenPlus-<version>-samples.json (a release asset beside the zip): every file's SHA-256, so the app's "Sample
 # wallpaper updates" (samples_update.c) can tell which installed samples changed.
 string(SUBSTRING "${_manifest}" 1 -1 _manifest)

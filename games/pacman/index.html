@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pac-Man</title>
+    <style type="text/css">
+      @font-face {
+        font-family: 'BDCartoonShoutRegular';
+        src: url('BD_Cartoon_Shout-webfont.ttf') format('truetype');
+        font-weight: normal;
+        font-style: normal;
+      }
+      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #000; user-select: none; }
+      #pacman { position: absolute; left: 50%; top: 50%; width: 342px; transform: translate(-50%, -50%); }
+      #pacman canvas { display: block; }
+      #shim { font-family: BDCartoonShoutRegular; position: absolute; visibility: hidden; }
+    </style>
+  </head>
+  <body>
+    <div id="shim">shim for font face</div>
+    <div id="pacman"></div>
+    <script src="pacman.js"></script>
+    <script>
+      var el = document.getElementById("pacman");
+      // Wallpaper fit: scale the 342 x 426 board to the viewport (the canvas
+      // itself is rendered at a matching resolution by PACMAN.init).
+      function fit() {
+        var c = el.querySelector("canvas");
+        if (!c) return;
+        var s = Math.min(window.innerWidth * 0.94 / 342, window.innerHeight * 0.94 / 426);
+        c.style.width = Math.floor(342 * s) + "px";
+        c.style.height = Math.floor(426 * s) + "px";
+        el.style.width = c.style.width;
+      }
+      window.addEventListener("resize", fit);
+      // wait for the cartoon font so the canvas text uses it
+      (document.fonts ? document.fonts.load("14px BDCartoonShoutRegular") : Promise.resolve()).catch(function () {}).then(function () {
+        PACMAN.init(el, "./");
+        fit();
+      });
+    </script>
+  </body>
+</html>

@@ -24,7 +24,7 @@ typedef struct RendererContext {
 /* Interactive wallpapers: engine-provided data and desktop mouse input. */
 enum { RENDER_WANT_AUDIO = 1, RENDER_WANT_SYSINFO = 2, RENDER_WANT_INPUT = 4, RENDER_WANT_TRACK = 8 };
 enum { RENDER_FEED_AUDIO = 1, RENDER_FEED_SYSINFO = 2, RENDER_FEED_TRACK = 3 };   /* TRACK: JSON text, quoted by the renderer */
-enum { RIN_MOVE = 0, RIN_DOWN, RIN_UP, RIN_WHEEL, RIN_LEAVE };
+enum { RIN_MOVE = 0, RIN_DOWN, RIN_UP, RIN_WHEEL, RIN_LEAVE, RIN_KEYDOWN, RIN_KEYUP };   /* keys: games only */
 
 typedef struct RendererInput {
     int kind;      /* RIN_* */
@@ -32,6 +32,8 @@ typedef struct RendererInput {
     int button;    /* 0 left, 1 right, 2 middle */
     int buttons;   /* bitmask of pressed buttons: 1 left, 2 right, 4 middle */
     int wheel;     /* wheel delta (WHEEL_DELTA units) */
+    int key;       /* RIN_KEY*: VK_SPACE, VK_RETURN or an arrow (VK_LEFT..VK_DOWN) */
+    int repeat;    /* RIN_KEYDOWN: held down (keyboard auto-repeat) */
 } RendererInput;
 
 typedef struct RendererVtbl {

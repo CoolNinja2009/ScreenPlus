@@ -1,0 +1,11 @@
+{
+  "AppVersion": "1.0.0.0",
+  "Title": "Hextris",
+  "Desc": "Left/Right or click to rotate. Enter starts, Space pauses.",
+  "Author": "Logan Engstrom, Garrett Finucane, Noah Moroze, Michael Yang",
+  "License": "GPL-3.0",
+  "Contact": "https://github.com/Hextris/hextris",
+  "Type": 1,
+  "Arguments": null,
+  "FileName": "index.html"
+}

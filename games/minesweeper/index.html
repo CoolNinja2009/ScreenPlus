@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mines</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#080b16}
+canvas{display:block;position:fixed;left:0;top:0;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+'use strict';
+// Mines - Screen+ games playlist. MIT.
+const FONT = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const KN = {ArrowLeft:'left',ArrowUp:'up',ArrowRight:'right',ArrowDown:'down',Left:'left',Up:'up',Right:'right',Down:'down',Space:'space',' ':'space',Spacebar:'space',Enter:'enter',NumpadEnter:'enter'};
+const KC = {37:'left',38:'up',39:'right',40:'down',32:'space',13:'enter'};
+const keyOf = e => KN[e.code] || KN[e.key] || KC[e.keyCode] || null;
+const NUMC = ['', '#5fb4ff', '#5ee38a', '#ff6b6b', '#b98bff', '#ffb347', '#3fe0e0', '#ff7ad9', '#d8dbe8'];
+
+let AC = null, master = null;
+function audioInit() {
+  if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = 0.08; master.connect(AC.destination); } catch (e) { AC = null; } }
+  if (AC && AC.state === 'suspended') AC.resume();
+}
+function tone(f, d, type = 'sine', v = 0.5, slide = 1, delay = 0) {
+  if (!AC) return;
+  const t = AC.currentTime + delay, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  if (slide !== 1) o.frequency.exponentialRampToValueAtTime(Math.max(30, f * slide), t + d);
+  g.gain.setValueAtTime(0.0001, AC.currentTime); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + d + 0.02);
+}
+
+let W = 0, H = 0, DPR = 1, bg = null;
+let cols = 0, rows = 0, mines = 0, cs = 32, ox = 0, oy = 0, hb = 60;
+let cells = [];            // {mine, n, open, flag, t0}
+let state = 'attract', started = false, startT = 0, endT = 0, won = false, boomAt = -1, flags = 0, opened = 0;
+let now = 0, dirty = true, animUntil = 0, lastSec = -1, hover = -1, parts = [];
+
+const bestKey = () => `sp.mines.best.${cols}x${rows}x${mines}`;
+const getBest = () => +(localStorage.getItem(bestKey()) || 0);
+
+function dims() {
+  hb = Math.max(56, H * 0.085);
+  const m = Math.max(14, Math.min(W, H) * 0.03);
+  return {aw: W - m * 2, ah: H - hb - m};
+}
+function fit() {
+  DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  const {aw, ah} = dims();
+  if (state === 'play' && started) { cs = Math.floor(Math.min(aw / cols, ah / rows)); }
+  else {
+    cs = Math.round(clamp(Math.min(W, H) / 21, 26, 76));
+    const nc = Math.max(8, Math.floor(aw / cs)), nr = Math.max(8, Math.floor(ah / cs));
+    if (nc !== cols || nr !== rows || state !== 'over') { if (state === 'over') state = 'attract'; cols = nc; rows = nr; reset(); }
+    cs = Math.floor(Math.min(aw / cols, ah / rows));
+  }
+  ox = Math.round((W - cols * cs) / 2); oy = Math.round(hb + (H - hb - rows * cs) / 2 - Math.max(4, H * 0.005));
+  makeBg(); dirty = true; draw();
+}
+function makeBg() {
+  bg = document.createElement('canvas'); bg.width = cv.width; bg.height = cv.height;
+  const b = bg.getContext('2d'); b.setTransform(DPR, 0, 0, DPR, 0, 0);
+  let g = b.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#0b1024'); g.addColorStop(1, '#070812');
+  b.fillStyle = g; b.fillRect(0, 0, W, H);
+  g = b.createRadialGradient(W * 0.5, H * 0.45, 0, W * 0.5, H * 0.45, Math.max(W, H) * 0.65);
+  g.addColorStop(0, 'rgba(70,90,200,0.16)'); g.addColorStop(1, 'rgba(0,0,0,0)'); b.fillStyle = g; b.fillRect(0, 0, W, H);
+  // board well
+  const p = Math.max(6, cs * 0.18);
+  b.fillStyle = 'rgba(0,0,0,0.35)'; rr(b, ox - p, oy - p, cols * cs + p * 2, rows * cs + p * 2, p * 1.4); b.fill();
+  b.strokeStyle = 'rgba(140,160,255,0.12)'; b.lineWidth = 1; b.stroke();
+}
+function rr(c, x, y, w, h, r) {
+  c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+}
+function reset() {
+  mines = Math.round(cols * rows * 0.16);
+  cells = []; for (let i = 0; i < cols * rows; i++) cells.push({mine: false, n: 0, open: false, flag: false, t0: 0});
+  started = false; won = false; boomAt = -1; flags = 0; opened = 0; parts = []; lastSec = -1; dirty = true;
+}
+function nb(i, f) {
+  const c = i % cols, r = (i / cols) | 0;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    if (!dx && !dy) continue; const x = c + dx, y = r + dy;
+    if (x >= 0 && y >= 0 && x < cols && y < rows) f(y * cols + x);
+  }
+}
+function plant(safe) {
+  const ban = new Set([safe]); nb(safe, j => ban.add(j));
+  let n = 0;
+  while (n < mines) { const i = Math.floor(Math.random() * cells.length); if (cells[i].mine || ban.has(i)) continue; cells[i].mine = true; n++; }
+  for (let i = 0; i < cells.length; i++) { let k = 0; nb(i, j => { if (cells[j].mine) k++; }); cells[i].n = k; }
+}
+function startPlay() { if (state !== 'play') { reset(); state = 'play'; fit(); } }
+function reveal(i) {
+  const c0 = cells[i]; if (c0.open || c0.flag) return;
+  if (!started) { plant(i); started = true; startT = now; }
+  if (c0.mine) { lose(i); return; }
+  const cx = i % cols, cy = (i / cols) | 0, q = [i]; c0.open = true; c0.t0 = now; let cnt = 0;
+  while (q.length) {
+    const j = q.shift(); cnt++; opened++;
+    const jx = j % cols, jy = (j / cols) | 0;
+    cells[j].t0 = now + Math.hypot(jx - cx, jy - cy) * 0.018;
+    animUntil = Math.max(animUntil, cells[j].t0 + 0.3);
+    if (cells[j].n === 0) nb(j, k => { const ck = cells[k]; if (!ck.open && !ck.flag && !ck.mine) { ck.open = true; q.push(k); } });
+  }
+  tone(cnt > 1 ? 520 : 760, 0.06, 'triangle', 0.35, cnt > 1 ? 1.6 : 1);
+  if (opened === cells.length - mines) win();
+}
+function chord(i) {
+  const c = cells[i]; if (!c.open || !c.n) return;
+  let f = 0; nb(i, j => { if (cells[j].flag) f++; });
+  if (f !== c.n) { tone(180, 0.05, 'sine', 0.2); return; }
+  nb(i, j => { if (state === 'play' && !cells[j].open && !cells[j].flag) reveal(j); });
+}
+function toggleFlag(i) {
+  const c = cells[i]; if (c.open || !started) return;
+  c.flag = !c.flag; flags += c.flag ? 1 : -1; c.t0 = now; animUntil = Math.max(animUntil, now + 0.2);
+  tone(c.flag ? 980 : 640, 0.05, 'square', 0.12);
+}
+function lose(i) {
+  state = 'over'; won = false; endT = now; boomAt = i;
+  const cx = i % cols, cy = (i / cols) | 0;
+  for (let j = 0; j < cells.length; j++) if (cells[j].mine) { const d = Math.hypot(j % cols - cx, ((j / cols) | 0) - cy); cells[j].t0 = now + (j === i ? 0 : 0.15 + d * 0.03); animUntil = Math.max(animUntil, cells[j].t0 + 0.4); }
+  const px = ox + (cx + 0.5) * cs, py = oy + (cy + 0.5) * cs;
+  for (let k = 0; k < 70; k++) { const a = Math.random() * 6.283, v = (0.2 + Math.random()) * cs * 9; parts.push({x: px, y: py, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: 0.5 + Math.random() * 0.7, col: Math.random() < 0.5 ? '#ff5d6c' : '#ffb347'}); }
+  animUntil = Math.max(animUntil, now + 1.3);
+  tone(90, 0.7, 'sawtooth', 0.35, 0.4);
+}
+function win() {
+  state = 'over'; won = true; endT = now;
+  for (let j = 0; j < cells.length; j++) if (cells[j].mine && !cells[j].flag) { cells[j].flag = true; flags++; }
+  const t = Math.floor(endT - startT), b = getBest();
+  if (!b || t < b) localStorage.setItem(bestKey(), Math.max(1, t));
+  animUntil = now + 2;
+  [523, 659, 784, 1047].forEach((f, k) => tone(f, 0.25, 'triangle', 0.3, 1, k * 0.11));
+}
+function cellAt(x, y) {
+  const c = Math.floor((x - ox) / cs), r = Math.floor((y - oy) / cs);
+  return c >= 0 && r >= 0 && c < cols && r < rows ? r * cols + c : -1;
+}
+
+function text(s, x, y, size, col, weight = 600, align = 'center', spacing = 0) {
+  ctx.font = `${weight} ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillStyle = col;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = spacing + 'px';
+  ctx.fillText(s, x, y); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+}
+function drawFlag(x, y, s, a = 1) {
+  ctx.globalAlpha = a;
+  ctx.fillStyle = '#e8ecff'; ctx.fillRect(x - s * 0.06, y - s * 0.3, s * 0.08, s * 0.58);
+  ctx.fillStyle = '#ff5d7a'; ctx.beginPath(); ctx.moveTo(x + s * 0.02, y - s * 0.3); ctx.lineTo(x + s * 0.3, y - s * 0.16); ctx.lineTo(x + s * 0.02, y - s * 0.02); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#e8ecff'; ctx.fillRect(x - s * 0.2, y + s * 0.26, s * 0.36, s * 0.06);
+  ctx.globalAlpha = 1;
+}
+function drawMine(x, y, s) {
+  ctx.strokeStyle = '#1a1d2b'; ctx.lineWidth = Math.max(1.5, s * 0.07); ctx.lineCap = 'round'; ctx.beginPath();
+  for (let k = 0; k < 4; k++) { const a = k * Math.PI / 4; ctx.moveTo(x + Math.cos(a) * s * 0.32, y + Math.sin(a) * s * 0.32); ctx.lineTo(x - Math.cos(a) * s * 0.32, y - Math.sin(a) * s * 0.32); }
+  ctx.stroke(); ctx.fillStyle = '#1a1d2b'; ctx.beginPath(); ctx.arc(x, y, s * 0.22, 0, 6.283); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.beginPath(); ctx.arc(x - s * 0.07, y - s * 0.07, s * 0.05, 0, 6.283); ctx.fill();
+}
+
+function draw() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.drawImage(bg, 0, 0, W, H);
+  const gap = Math.max(1, Math.round(cs * 0.07)), rad = Math.max(2, cs * 0.16), w = cs - gap;
+  const attract = state === 'attract';
+  ctx.font = `700 ${Math.round(cs * 0.56)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const hc = hover >= 0 ? hover % cols : -9, hr = hover >= 0 ? (hover / cols) | 0 : -9;
+  for (let i = 0; i < cells.length; i++) {
+    const c = cells[i], cx = i % cols, cy = (i / cols) | 0, x = ox + cx * cs + gap / 2, y = oy + cy * cs + gap / 2;
+    const p = c.open ? clamp((now - c.t0) / 0.22, 0, 1) : 0;
+    if (c.open && p > 0) {
+      ctx.fillStyle = '#0e1326'; rr(ctx, x, y, w, w, rad); ctx.fill();
+      if (c.n && p > 0.3) { ctx.globalAlpha = Math.min(1, (p - 0.3) / 0.5); ctx.fillStyle = NUMC[c.n]; ctx.fillText(c.n, x + w / 2, y + w / 2 + cs * 0.03); ctx.globalAlpha = 1; }
+    }
+    if (!c.open || p < 1) {
+      const k = 1 - p, ww = w * (0.5 + 0.5 * k), xx = x + (w - ww) / 2, yy = y + (w - ww) / 2;
+      let l = 21;
+      const wave = Math.sin(cx * 0.35 + cy * 0.22 - now * (attract ? 1.1 : 0.5)) * 0.5 + 0.5;
+      l += wave * (attract ? 7 : 2.5);
+      if (cx === hc && cy === hr && state === 'play') l += 8;
+      if (won) l += 6 * Math.max(0, Math.sin((cx + cy) * 0.3 - (now - endT) * 6)) * Math.max(0, 1 - (now - endT) / 2);
+      const hue = 228 + wave * 18 - (won ? 90 : 0);
+      ctx.globalAlpha = k;
+      ctx.fillStyle = `hsl(${hue},38%,${l}%)`; rr(ctx, xx, yy, ww, ww, rad); ctx.fill();
+      ctx.fillStyle = `hsla(${hue},60%,80%,0.12)`; ctx.fillRect(xx + rad, yy + 1, ww - rad * 2, Math.max(1, ww * 0.08));
+      ctx.globalAlpha = 1;
+      if (c.flag) { const fp = clamp((now - c.t0) / 0.15, 0, 1); drawFlag(x + w / 2, y + w / 2, cs * (0.7 + 0.3 * fp), fp); if (state === 'over' && !won && !c.mine) { ctx.strokeStyle = '#ff5d6c'; ctx.lineWidth = Math.max(1.5, cs * 0.07); ctx.beginPath(); ctx.moveTo(x + w * 0.2, y + w * 0.2); ctx.lineTo(x + w * 0.8, y + w * 0.8); ctx.moveTo(x + w * 0.8, y + w * 0.2); ctx.lineTo(x + w * 0.2, y + w * 0.8); ctx.stroke(); } }
+      ctx.font = `700 ${Math.round(cs * 0.56)}px ${FONT}`;
+    }
+    if (state === 'over' && !won && c.mine && !c.flag && now >= c.t0) {
+      const q = clamp((now - c.t0) / 0.25, 0, 1);
+      ctx.fillStyle = i === boomAt ? '#ff4d5e' : `rgba(255,${120 + 60 * (1 - q)},110,${0.85 * q})`; rr(ctx, x, y, w, w, rad); ctx.fill();
+      drawMine(x + w / 2, y + w / 2, cs * (0.6 + 0.4 * q));
+    }
+  }
+  for (const p of parts) { ctx.globalAlpha = 1 - p.life / p.max; ctx.fillStyle = p.col; const z = Math.max(2, cs * 0.08); ctx.fillRect(p.x - z / 2, p.y - z / 2, z, z); }
+  ctx.globalAlpha = 1;
+  // HUD
+  const hs = clamp(hb * 0.3, 14, 30), hy = hb * 0.5, lx = Math.min(ox, W * 0.04), rx = W - lx;
+  text('MINES', lx, hy, hs * 0.85, 'rgba(205,215,255,0.8)', 800, 'left', 4);
+  const best = getBest();
+  text(best ? 'BEST ' + fmt(best) : 'BEST \u2014', rx, hy, hs * 0.8, 'rgba(205,215,255,0.75)', 700, 'right', 2);
+  if (!attract) {
+    const t = started ? Math.floor((state === 'over' ? endT : now) - startT) : 0;
+    ctx.save(); ctx.translate(W / 2 - hs * 3.2, hy); drawMine(0, 0, hs * 1.4); ctx.restore();
+    text(String(mines - flags), W / 2 - hs * 2.3, hy, hs * 1.1, '#fff', 700, 'left');
+    text('\u23F1', W / 2 + hs * 0.9, hy, hs * 0.9, 'rgba(205,215,255,0.7)', 500, 'center');
+    text(fmt(t), W / 2 + hs * 1.6, hy, hs * 1.1, '#fff', 700, 'left');
+  }
+  const big = Math.min(W * 0.1, H * 0.11);
+  if (attract) {
+    const cw = Math.min(W * 0.8, big * 6), ch = big * 2.5, cx = W / 2 - cw / 2, cy = H / 2 - ch / 2;
+    ctx.fillStyle = 'rgba(8,10,22,0.72)'; rr(ctx, cx, cy, cw, ch, big * 0.3); ctx.fill();
+    ctx.strokeStyle = 'rgba(150,170,255,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+    const g = ctx.createLinearGradient(W / 2 - big * 1.6, 0, W / 2 + big * 1.6, 0); g.addColorStop(0, '#5fb4ff'); g.addColorStop(0.5, '#b98bff'); g.addColorStop(1, '#ff6b9a');
+    text('MINES', W / 2, cy + ch * 0.36, big, g, 800, 'center', big * 0.08);
+    ctx.globalAlpha = 0.6 + 0.3 * Math.sin(now * 2.4);
+    text('Click any tile to play', W / 2, cy + ch * 0.68, big * 0.26, '#e3e8ff', 500); ctx.globalAlpha = 1;
+    text('Left reveal  \u2022  Right flag  \u2022  Middle chord', W / 2, cy + ch * 0.85, big * 0.17, 'rgba(205,215,255,0.5)', 500);
+  } else if (state === 'over' && now - endT > 0.9) {
+    const cw = Math.min(W * 0.8, big * 5), ch = big * 1.7, cx = W / 2 - cw / 2, cy = H / 2 - ch / 2;
+    ctx.fillStyle = 'rgba(8,10,22,0.8)'; rr(ctx, cx, cy, cw, ch, big * 0.25); ctx.fill();
+    text(won ? 'CLEARED!' : 'BOOM', W / 2, cy + ch * 0.32, big * 0.6, won ? '#6dffa8' : '#ff6b7f', 800, 'center', 6);
+    text(won ? 'Time ' + fmt(Math.floor(endT - startT)) + (getBest() === Math.max(1, Math.floor(endT - startT)) ? '  \u2022  New best!' : '') : 'Better luck next time', W / 2, cy + ch * 0.58, big * 0.2, '#d8deff', 500);
+    ctx.globalAlpha = 0.6 + 0.3 * Math.sin(now * 2.4);
+    text('Click, Space or Enter for a new board', W / 2, cy + ch * 0.8, big * 0.17, '#e3e8ff', 500); ctx.globalAlpha = 1;
+  }
+}
+const fmt = t => { const m = Math.floor(t / 60), s = t % 60; return m ? m + ':' + String(s).padStart(2, '0') : String(s); };
+
+function update(dt) {
+  for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.life += dt; if (p.life > p.max) { parts.splice(i, 1); continue; } p.vy += cs * 20 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.98; }
+  if (state === 'over' && now - endT > 90) { state = 'attract'; reset(); fit(); }
+}
+
+// ---------- input ----------
+let downBtns = 0;
+addEventListener('mousemove', e => { const h = cellAt(e.clientX, e.clientY); if (h !== hover) { hover = h; if (state === 'play') dirty = true; } });
+addEventListener('mousedown', e => {
+  e.preventDefault(); audioInit();
+  const i = cellAt(e.clientX, e.clientY);
+  if (state === 'over') { if (now - endT > 0.9) { state = 'attract'; startPlay(); } return; }
+  if (i < 0) { if (state === 'attract' && e.button === 0) startPlay(); return; }
+  if (state === 'attract') startPlay();
+  const c = cells[i];
+  if (e.button === 0) { if (c.open) chord(i); else reveal(i); }
+  else if (e.button === 2) toggleFlag(i);
+  else if (e.button === 1) chord(i);
+  dirty = true;
+});
+addEventListener('auxclick', e => e.preventDefault());
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('keydown', e => {
+  const k = keyOf(e); if (!k) return; e.preventDefault(); audioInit();
+  if ((k === 'space' || k === 'enter') && !e.repeat) {
+    if (state === 'over') { state = 'attract'; startPlay(); }
+    else if (state === 'attract') startPlay();
+    dirty = true;
+  }
+});
+addEventListener('resize', fit);
+
+let lastT = 0, lastDraw = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, Math.max(0, (t - lastT) / 1000)); lastT = t; now = t / 1000;
+  update(dt);
+  let need = dirty || now < animUntil || parts.length > 0;
+  if (state === 'attract' && t - lastDraw > 50) need = true;          // ~20 fps shimmer
+  if (state === 'over' && t - lastDraw > 66) need = true;              // pulsing hint
+  if (state === 'play' && started) { const sec = Math.floor(now - startT); if (sec !== lastSec) { lastSec = sec; need = true; } }
+  if (need) { draw(); dirty = false; lastDraw = t; }
+}
+fit(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

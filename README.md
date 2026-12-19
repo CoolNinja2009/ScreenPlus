@@ -29,6 +29,7 @@ or Linux (KDE Plasma 6, Hyprland, or X11 desktops such as XFCE).
 - A store that searches seven wallpaper sites at once
 - Per-monitor, duplicated or spanned wallpapers
 - Slideshows, day/night wallpapers, favourites and collections
+- Games on the desktop: Library → Games → Download games (mouse, Space, Enter, arrows)
 - Make wallpaper cooler: 3D depth that follows the mouse, and moving sky, water and plants in pictures
 - Colour grading, wallpaper properties, and recordings of your changes that play on a loop
 - Pauses for fullscreen apps, covered desktops, the lock screen, battery power and chosen apps
@@ -105,7 +106,8 @@ Unity, Godot and Wallpaper Engine scene wallpapers aren't supported. App wallpap
 ## For wallpaper makers
 
 Web wallpapers get the Lively and Wallpaper Engine APIs (`livelyPropertyListener`, `livelyAudioListener`,
-`wallpaperPropertyListener` and the rest) in WebView2, with mouse input but no keyboard.
+`wallpaperPropertyListener` and the rest) in WebView2, with mouse input but no keyboard. Games (the Games download) also get Space, Enter and the arrow keys while
+the desktop is focused.
 
 App wallpapers start as `program.exe --screenplus-parent <hwnd> --screenplus-size <w>x<h>`. Make your window a child of
 that window. A `LivelyProperties.json` beside the exe fills Customise, and stdin gets one JSON line per change, for

@@ -55,7 +55,7 @@ set(SHARED
 include(${PROJECT_SOURCE_DIR}/cmake/lang.cmake)
 add_executable(screenplus ${ROOT}/common/i18n.c ${SP_LANG_C} cli.c service.c desktop_kde.c url_import.c http_linux.c ${ROOT}/common/torrent.c preview.c feed.c webhost.c ${SHARED}
     ${ROOT}/app/cli_server.c ${ROOT}/app/library.c ${ROOT}/app/file_format.c ${ROOT}/app/store.c ${ROOT}/app/adult_filter.c ${ROOT}/app/store_sources.c
-    ${ROOT}/app/update.c ${ROOT}/app/samples_update.c ${ROOT}/app/depth.c ${ROOT}/app/rotate.c ${ROOT}/app/pptx.c)
+    ${ROOT}/app/update.c ${ROOT}/app/samples_update.c ${ROOT}/app/games.c ${ROOT}/app/depth.c ${ROOT}/app/rotate.c ${ROOT}/app/pptx.c)
 target_link_libraries(screenplus PRIVATE m pthread ${CMAKE_DL_LIBS} ${SP_MAC_LIBS})
 set_target_properties(screenplus PROPERTIES ENABLE_EXPORTS ON)   # screenplus-ui.so calls back into it
 

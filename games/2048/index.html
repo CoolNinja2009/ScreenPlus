@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>2048</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="style/main.css" rel="stylesheet" type="text/css">
+  <style>
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #faf8ef; }
+    body { margin: 0; }
+    .container { position: absolute; left: 50%; top: 50%; width: 500px; margin: 0;
+      transform-origin: 50% 50%; transform: translate(-50%, -50%); }
+    .above-game { margin-top: 20px; }
+    .game-container { margin-top: 20px; }
+    * { user-select: none; -webkit-user-select: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="heading">
+      <h1 class="title">2048</h1>
+      <div class="scores-container">
+        <div class="score-container">0</div>
+        <div class="best-container">0</div>
+      </div>
+    </div>
+
+    <div class="above-game">
+      <p class="game-intro">Join the numbers and get to the <strong>2048 tile!</strong></p>
+      <a class="restart-button">New Game</a>
+    </div>
+
+    <div class="game-container">
+      <div class="game-message">
+        <p></p>
+        <div class="lower">
+          <a class="keep-playing-button">Keep going</a>
+          <a class="retry-button">Try again</a>
+        </div>
+      </div>
+
+      <div class="grid-container">
+        <div class="grid-row"><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div></div>
+        <div class="grid-row"><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div></div>
+        <div class="grid-row"><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div></div>
+        <div class="grid-row"><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div></div>
+      </div>
+
+      <div class="tile-container"></div>
+    </div>
+  </div>
+
+  <script src="js/animframe_polyfill.js"></script>
+  <script src="js/keyboard_input_manager.js"></script>
+  <script src="js/html_actuator.js"></script>
+  <script src="js/grid.js"></script>
+  <script src="js/tile.js"></script>
+  <script src="js/local_storage_manager.js"></script>
+  <script src="js/game_manager.js"></script>
+  <script src="js/application.js"></script>
+  <script>
+    // Wallpaper fit: scale the 500px board to the viewport and re-fit on resize.
+    (function () {
+      var c = document.querySelector(".container");
+      function fit() {
+        var w = c.offsetWidth, h = c.offsetHeight;
+        var s = Math.min(window.innerWidth * 0.92 / w, window.innerHeight * 0.92 / h);
+        c.style.transform = "translate(-50%, -50%) scale(" + s + ")";
+      }
+      window.addEventListener("resize", fit);
+      fit(); setTimeout(fit, 100);
+    })();
+  </script>
+</body>
+</html>

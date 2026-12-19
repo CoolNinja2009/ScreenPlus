@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lunar Lander</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#03040a}
+canvas{display:block;position:fixed;left:0;top:0;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+'use strict';
+// Lunar Lander - Screen+ games playlist. MIT.
+const FONT = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const KN = {ArrowLeft:'left',ArrowUp:'up',ArrowRight:'right',ArrowDown:'down',Left:'left',Up:'up',Right:'right',Down:'down',Space:'space',' ':'space',Spacebar:'space',Enter:'enter',NumpadEnter:'enter'};
+const KC = {37:'left',38:'up',39:'right',40:'down',32:'space',13:'enter'};
+const keyOf = e => KN[e.code] || KN[e.key] || KC[e.keyCode] || null;
+
+// physics, in world units (1 unit = u px)
+const G = 16, THR = 40, ROT = 2.4, FUEL = 1000, BURN = 50;
+const SAFE_VY = 22, SAFE_VX = 14, SAFE_A = 0.21, LS = 1.4, FOOT = 15 * LS, HALF = 13 * LS;
+
+let AC = null, master = null, thrustGain = null;
+function audioInit() {
+  if (!AC) {
+    try {
+      AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = 0.1; master.connect(AC.destination);
+      const len = AC.sampleRate * 2, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = AC.createBufferSource(); src.buffer = buf; src.loop = true;
+      const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
+      thrustGain = AC.createGain(); thrustGain.gain.value = 0;
+      src.connect(lp); lp.connect(thrustGain); thrustGain.connect(master); src.start();
+    } catch (e) { AC = null; }
+  }
+  if (AC && AC.state === 'suspended') AC.resume();
+}
+function tone(f, d, type = 'sine', v = 0.5, slide = 1, delay = 0) {
+  if (!AC || state === 'attract') return;
+  const t = AC.currentTime + delay, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  if (slide !== 1) o.frequency.exponentialRampToValueAtTime(Math.max(30, f * slide), t + d);
+  g.gain.setValueAtTime(0.0001, AC.currentTime); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + d + 0.02);
+}
+function setThrustSound(on) { if (thrustGain) thrustGain.gain.setTargetAtTime(on && state === 'play' ? 0.9 : 0, AC.currentTime, 0.05); }
+
+let W = 0, H = 0, DPR = 1, u = 1, WW = 1000, WH = 1000, bg = null, terr = null;
+let pts = [], pads = [], SEG = 26;
+let state = 'attract', phase = 'fly', phaseT = 0, now = 0, score = 0, ships = 3, round = 1, gain = 0, msg = '';
+let best = +(localStorage.getItem('sp.lander.best') || 0);
+const L = {x: 0, y: 0, vx: 0, vy: 0, a: 0, fuel: FUEL, thrust: false, target: null};
+const K = {left: false, right: false, up: false};
+let parts = [];
+
+function fit() {
+  DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  u = Math.min(H, W * 0.75) / 1000; WW = W / u; WH = H / u;
+  makeBg(); newRound(false); draw();
+}
+function makeBg() {
+  bg = document.createElement('canvas'); bg.width = cv.width; bg.height = cv.height;
+  const b = bg.getContext('2d'); b.setTransform(DPR, 0, 0, DPR, 0, 0);
+  let g = b.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#02030a'); g.addColorStop(0.6, '#070a1c'); g.addColorStop(1, '#0d1030');
+  b.fillStyle = g; b.fillRect(0, 0, W, H);
+  // milky band
+  b.save(); b.translate(W * 0.5, H * 0.35); b.rotate(-0.35);
+  g = b.createLinearGradient(0, -H * 0.25, 0, H * 0.25); g.addColorStop(0, 'rgba(120,110,200,0)'); g.addColorStop(0.5, 'rgba(120,110,200,0.09)'); g.addColorStop(1, 'rgba(120,110,200,0)');
+  b.fillStyle = g; b.fillRect(-W, -H * 0.25, W * 2, H * 0.5); b.restore();
+  for (let i = 0; i < (W * H) / 2500; i++) {
+    const x = Math.random() * W, y = Math.random() * H * 0.85, z = Math.random();
+    b.globalAlpha = 0.2 + z * 0.8; b.fillStyle = z > 0.92 ? '#ffe9c8' : z > 0.84 ? '#c8dcff' : '#ffffff';
+    const r = z > 0.97 ? 1.6 : z > 0.8 ? 1.1 : 0.7; b.beginPath(); b.arc(x, y, r, 0, 6.283); b.fill();
+  }
+  b.globalAlpha = 1;
+  // earth
+  const ex = W * 0.8, ey = H * 0.2, er = Math.min(W, H) * 0.075;
+  g = b.createRadialGradient(ex, ey, er * 0.9, ex, ey, er * 2.2); g.addColorStop(0, 'rgba(90,160,255,0.25)'); g.addColorStop(1, 'rgba(90,160,255,0)');
+  b.fillStyle = g; b.beginPath(); b.arc(ex, ey, er * 2.2, 0, 6.283); b.fill();
+  g = b.createRadialGradient(ex - er * 0.4, ey - er * 0.4, er * 0.1, ex, ey, er); g.addColorStop(0, '#9fd2ff'); g.addColorStop(0.55, '#2f6fd0'); g.addColorStop(1, '#0d2350');
+  b.fillStyle = g; b.beginPath(); b.arc(ex, ey, er, 0, 6.283); b.fill();
+  b.save(); b.beginPath(); b.arc(ex, ey, er, 0, 6.283); b.clip(); b.fillStyle = 'rgba(80,170,110,0.55)';
+  for (const [dx, dy, rx, ry, rt] of [[-0.3, -0.1, 0.35, 0.2, 0.6], [0.25, 0.25, 0.3, 0.18, -0.4], [0.1, -0.45, 0.2, 0.1, 0.2]]) { b.beginPath(); b.ellipse(ex + dx * er, ey + dy * er, rx * er, ry * er, rt, 0, 6.283); b.fill(); }
+  b.fillStyle = 'rgba(255,255,255,0.35)';
+  for (const [dx, dy, rx, ry] of [[0, 0.05, 0.6, 0.06], [-0.2, -0.3, 0.4, 0.05], [0.2, 0.45, 0.45, 0.05]]) { b.beginPath(); b.ellipse(ex + dx * er, ey + dy * er, rx * er, ry * er, -0.2, 0, 6.283); b.fill(); }
+  g = b.createLinearGradient(ex - er, 0, ex + er, 0); g.addColorStop(0, 'rgba(0,0,10,0)'); g.addColorStop(0.55, 'rgba(0,0,10,0.1)'); g.addColorStop(1, 'rgba(0,0,10,0.85)');
+  b.fillStyle = g; b.fillRect(ex - er, ey - er, er * 2, er * 2); b.restore();
+}
+
+function genTerrain() {
+  const n = Math.ceil(WW / SEG) + 1; pts = []; pads = [];
+  const ph = [Math.random() * 9, Math.random() * 9, Math.random() * 9], base = WH * 0.74, amp = Math.min(WH * 0.16, 170);
+  for (let i = 0; i < n; i++) {
+    const x = i * SEG, t = x / 1000;
+    let h = Math.sin(t * 2.1 + ph[0]) * 0.55 + Math.sin(t * 5.3 + ph[1]) * 0.3 + Math.sin(t * 13.7 + ph[2]) * 0.12 + (Math.random() - 0.5) * 0.18;
+    pts.push(clamp(base - h * amp, WH * 0.45, WH * 0.95));
+  }
+  const defs = [{w: 5, m: 2}, {w: 3, m: 3}, {w: 2, m: 5}];
+  if (WW > 1800) defs.push({w: 4, m: 2});
+  defs.sort(() => Math.random() - 0.5);
+  const used = new Uint8Array(n);
+  for (const d of defs) {
+    for (let tries = 0; tries < 200; tries++) {
+      const i0 = 3 + Math.floor(Math.random() * (n - d.w - 6)); let ok = true;
+      for (let k = i0 - 3; k <= i0 + d.w + 3; k++) if (used[k]) { ok = false; break; }
+      if (!ok) continue;
+      const y = Math.min(...pts.slice(i0, i0 + d.w + 1)) + Math.random() * 20;
+      for (let k = i0; k <= i0 + d.w; k++) { pts[k] = y; used[k] = 1; }
+      pads.push({x0: i0 * SEG, x1: (i0 + d.w) * SEG, y, m: d.m}); break;
+    }
+  }
+  // pre-render terrain
+  terr = document.createElement('canvas'); terr.width = cv.width; terr.height = cv.height;
+  const b = terr.getContext('2d'); b.setTransform(DPR * u, 0, 0, DPR * u, 0, 0);
+  b.beginPath(); b.moveTo(0, WH + 5); pts.forEach((y, i) => b.lineTo(i * SEG, y)); b.lineTo(WW + SEG, WH + 5); b.closePath();
+  let g = b.createLinearGradient(0, WH * 0.45, 0, WH); g.addColorStop(0, '#3a3f55'); g.addColorStop(0.35, '#22263a'); g.addColorStop(1, '#0e1020');
+  b.fillStyle = g; b.fill();
+  b.save(); b.clip();
+  for (let i = 0; i < WW * WH / 9000; i++) {  // craters & speckles
+    const x = Math.random() * WW, y = WH * 0.5 + Math.random() * WH * 0.5, r = 2 + Math.random() * Math.random() * 26;
+    b.fillStyle = 'rgba(0,0,0,0.22)'; b.beginPath(); b.ellipse(x, y, r, r * 0.45, 0, 0, 6.283); b.fill();
+    b.strokeStyle = 'rgba(200,210,255,0.07)'; b.lineWidth = 1; b.beginPath(); b.ellipse(x, y + 1, r, r * 0.45, 0, 0, Math.PI); b.stroke();
+  }
+  b.restore();
+  b.strokeStyle = 'rgba(200,210,255,0.65)'; b.lineWidth = 1.6 / u * Math.max(1, u); b.lineJoin = 'round';
+  b.beginPath(); pts.forEach((y, i) => i ? b.lineTo(i * SEG, y) : b.moveTo(0, y)); b.stroke();
+  for (const p of pads) {
+    b.shadowColor = '#4fffc8'; b.shadowBlur = 12 * u * DPR; b.strokeStyle = '#4fffc8'; b.lineWidth = 3.5;
+    b.beginPath(); b.moveTo(p.x0, p.y); b.lineTo(p.x1, p.y); b.stroke(); b.shadowBlur = 0;
+    b.font = `700 ${16}px ${FONT}`; b.textAlign = 'center'; b.textBaseline = 'top'; b.fillStyle = 'rgba(160,255,225,0.85)';
+    b.fillText('\u00d7' + p.m, (p.x0 + p.x1) / 2, p.y + 8);
+  }
+}
+const groundY = x => { const i = clamp(Math.floor(x / SEG), 0, pts.length - 2), t = clamp(x / SEG - i, 0, 1); return pts[i] + (pts[i + 1] - pts[i]) * t; };
+
+function newRound(advance) {
+  if (advance) round++;
+  genTerrain();
+  const fromLeft = Math.random() < 0.5;
+  Object.assign(L, {x: fromLeft ? WW * 0.12 : WW * 0.88, y: Math.max(60, WH * 0.1), vx: (fromLeft ? 1 : -1) * (25 + Math.random() * 20), vy: 0, a: 0, fuel: FUEL, thrust: false});
+  L.target = pads[Math.floor(Math.random() * pads.length)];
+  phase = 'fly'; phaseT = 0; parts = parts.filter(p => p.life < p.max);
+}
+function newGame() { K.left = K.right = K.up = false; state = 'play'; score = 0; ships = 3; round = 1; newRound(false); }
+function toAttract() { state = 'attract'; newRound(false); }
+function addScore(n) { if (state !== 'play') return; score += n; if (score > best) { best = score; localStorage.setItem('sp.lander.best', best); } }
+
+function autopilot() {
+  const p = L.target, cx = (p.x0 + p.x1) / 2, dx = cx - L.x, alt = p.y - (L.y + FOOT);
+  const over = Math.abs(dx) < (p.x1 - p.x0) * 0.3;
+  let dvx = clamp(dx * 0.3, -45, 45), dvy;
+  // keep clear of the terrain between here and the pad
+  let peak = 1e9; const s = Math.sign(dx) || 1;
+  for (let x = L.x; Math.abs(x - L.x) <= Math.abs(dx) + 1; x += s * SEG) peak = Math.min(peak, groundY(x));
+  if (over) dvy = clamp(alt * 0.2, 7, 50); else dvy = L.y + FOOT > peak - 90 ? -18 : clamp((peak - 120 - L.y) * 0.1, -10, 35);
+  if (over && alt < 40) dvx = clamp(dx * 0.3, -6, 6);
+  const tx = (dvx - L.vx) * 1.1, ty = (dvy - L.vy) * 1.1 - G;
+  let ang = clamp(Math.atan2(tx, -ty), -0.9, 0.9);
+  if (over && alt < 30) ang = clamp(ang, -0.08, 0.08);
+  const da = ang - L.a;
+  K.left = da < -0.03; K.right = da > 0.03;
+  const proj = tx * Math.sin(L.a) - ty * Math.cos(L.a);
+  K.up = proj > THR * 0.42;
+}
+
+function feet() {
+  const c = Math.cos(L.a), s = Math.sin(L.a), f = [];
+  for (const [ox, oy] of [[-HALF, FOOT], [HALF, FOOT], [0, 6 * LS], [-9 * LS, -10 * LS], [9 * LS, -10 * LS]]) f.push([L.x + ox * c - oy * s, L.y + ox * s + oy * c]);
+  return f;
+}
+function burst(x, y, n, sp, cols, grav = 0) {
+  for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = (0.2 + Math.random()) * sp; parts.push({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - sp * 0.3, life: 0, max: 0.6 + Math.random() * 1.2, col: cols[Math.floor(Math.random() * cols.length)], g: grav, sz: 1.5 + Math.random() * 2.5}); }
+}
+
+function update(dt) {
+  now += dt; phaseT += dt;
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i]; p.life += dt; if (p.life > p.max) { parts.splice(i, 1); continue; }
+    p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.g && p.y > groundY(p.x)) { p.y = groundY(p.x); p.vy *= -0.3; p.vx *= 0.6; }
+  }
+  if (parts.length > 900) parts.splice(0, parts.length - 900);
+  if (phase !== 'fly') {
+    L.thrust = false; setThrustSound(false);
+    if (state === 'attract' && phaseT > 2.5) newRound(true);
+    if (state === 'over' && phaseT > 30) toAttract();
+    return;
+  }
+  if (state === 'attract') autopilot();
+  if (K.left) L.a -= ROT * dt;
+  if (K.right) L.a += ROT * dt;
+  L.a = clamp(L.a, -Math.PI * 0.6, Math.PI * 0.6);
+  L.thrust = K.up && L.fuel > 0;
+  let ax = 0, ay = G;
+  if (L.thrust) {
+    ax += Math.sin(L.a) * THR; ay -= Math.cos(L.a) * THR;
+    if (state === 'play') L.fuel = Math.max(0, L.fuel - BURN * dt);
+    for (let k = 0; k < 2; k++) {
+      const sp = 60 + Math.random() * 80, j = (Math.random() - 0.5) * 0.5;
+      const nx = L.x - Math.sin(L.a) * 12 * LS, ny = L.y + Math.cos(L.a) * 12 * LS;
+      parts.push({x: nx, y: ny, vx: L.vx - Math.sin(L.a + j) * sp, vy: L.vy + Math.cos(L.a + j) * sp, life: 0, max: 0.25 + Math.random() * 0.3, col: Math.random() < 0.5 ? '#ffb347' : '#ff7a3d', g: 0, sz: 1.5 + Math.random() * 2});
+    }
+  }
+  setThrustSound(L.thrust);
+  L.vx += ax * dt; L.vy += ay * dt; L.x += L.vx * dt; L.y += L.vy * dt;
+  if (L.x < 16) { L.x = 16; L.vx = Math.abs(L.vx) * 0.3; }
+  if (L.x > WW - 16) { L.x = WW - 16; L.vx = -Math.abs(L.vx) * 0.3; }
+  if (L.y < -WH) { L.y = -WH; L.vy = Math.max(0, L.vy); }
+  // contact
+  const f = feet(); let touch = false;
+  for (const [x, y] of f) if (y >= groundY(x)) touch = true;
+  if (!touch) return;
+  const pad = pads.find(p => f[0][0] >= p.x0 - 2 && f[1][0] <= p.x1 + 2 && f[0][0] <= p.x1 && f[1][0] >= p.x0);
+  const soft = L.vy < SAFE_VY && Math.abs(L.vx) < SAFE_VX && Math.abs(L.a) < SAFE_A;
+  if (pad && soft && f[2][1] < groundY(f[2][0]) + 4) {
+    L.y = pad.y - FOOT; L.vx = 0; L.vy = 0; L.a = 0; phase = 'landed'; phaseT = 0;
+    const precise = 1 - Math.min(1, Math.abs(L.x - (pad.x0 + pad.x1) / 2) / ((pad.x1 - pad.x0) / 2));
+    gain = pad.m * 50 + Math.round(L.fuel / 10) + Math.round(precise * 25) + (L.vy < 8 ? 25 : 0);
+    addScore(gain); msg = L.vy < 8 && Math.abs(L.a) < 0.05 ? 'PERFECT LANDING' : 'THE EAGLE HAS LANDED';
+    burst(L.x, pad.y, 18, 40, ['#9aa3c0', '#c9cfe6'], 60);
+    [523, 659, 784].forEach((fq, k) => tone(fq, 0.3, 'triangle', 0.35, 1, k * 0.12));
+  } else {
+    phase = 'crashed'; phaseT = 0; msg = !pad ? 'CRASHED \u2014 MISSED THE PAD' : 'CRASHED \u2014 TOO FAST';
+    burst(L.x, L.y, 90, 170, ['#ffd27a', '#ff7a3d', '#ff4d4d', '#ffffff', '#9aa3c0'], 110);
+    tone(70, 0.9, 'sawtooth', 0.4, 0.4);
+    if (state === 'play') { ships--; if (ships <= 0) { state = 'over'; phase = 'crashed'; localStorage.setItem('sp.lander.best', best); } }
+  }
+}
+
+function text(s, x, y, size, col, weight = 600, align = 'center', spacing = 0) {
+  ctx.font = `${weight} ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillStyle = col;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = spacing + 'px';
+  ctx.fillText(s, x, y); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+}
+function drawLander() {
+  ctx.save(); ctx.translate(L.x, L.y); ctx.rotate(L.a); ctx.scale(LS, LS);
+  if (L.thrust) {
+    const fl = 16 + Math.random() * 14;
+    const g = ctx.createLinearGradient(0, 8, 0, 8 + fl); g.addColorStop(0, 'rgba(255,255,230,0.95)'); g.addColorStop(0.4, 'rgba(255,170,70,0.8)'); g.addColorStop(1, 'rgba(255,90,40,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-5, 9); ctx.lineTo(0, 9 + fl); ctx.lineTo(5, 9); ctx.closePath(); ctx.fill();
+  }
+  ctx.lineWidth = 1.6; ctx.lineCap = 'round'; ctx.strokeStyle = '#c9cfe6';
+  ctx.beginPath(); ctx.moveTo(-7, 3); ctx.lineTo(-13, 15 - 1); ctx.moveTo(7, 3); ctx.lineTo(13, 15 - 1);
+  ctx.moveTo(-10, 7); ctx.lineTo(-13, 15 - 1); ctx.moveTo(10, 7); ctx.lineTo(13, 15 - 1); ctx.stroke();
+  ctx.fillStyle = '#c9cfe6'; ctx.fillRect(-13 - 3, 15 - 1.5, 6, 2); ctx.fillRect(13 - 3, 15 - 1.5, 6, 2);
+  // descent stage (gold foil)
+  let g = ctx.createLinearGradient(-10, 0, 10, 0); g.addColorStop(0, '#9a6a12'); g.addColorStop(0.5, '#ffd36b'); g.addColorStop(1, '#8a5c10');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-11, -1); ctx.lineTo(11, -1); ctx.lineTo(9, 8); ctx.lineTo(-9, 8); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#5a5f78'; ctx.fillRect(-3, 8, 6, 3);
+  // ascent stage
+  g = ctx.createLinearGradient(0, -16, 0, -1); g.addColorStop(0, '#f1f4ff'); g.addColorStop(1, '#8d93ad');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-8, -1); ctx.lineTo(-9, -8); ctx.lineTo(-5, -15); ctx.lineTo(5, -15); ctx.lineTo(9, -8); ctx.lineTo(8, -1); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#1b2442'; ctx.beginPath(); ctx.moveTo(-5, -10); ctx.lineTo(-2, -13); ctx.lineTo(2, -13); ctx.lineTo(5, -10); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(120,200,255,0.8)'; ctx.fillRect(-3, -12.5, 2, 1.5);
+  ctx.strokeStyle = '#c9cfe6'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(6, -15); ctx.lineTo(9, -21); ctx.stroke();
+  ctx.fillStyle = Math.sin(now * 6) > 0 ? '#ff5d5d' : '#5a2020'; ctx.beginPath(); ctx.arc(9, -21, 1.4, 0, 6.283); ctx.fill();
+  ctx.restore();
+}
+
+function draw() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.drawImage(bg, 0, 0, W, H);
+  ctx.drawImage(terr, 0, 0, W, H);
+  ctx.setTransform(DPR * u, 0, 0, DPR * u, 0, 0);
+  // pad beacons
+  for (const p of pads) for (const x of [p.x0, p.x1]) {
+    const on = Math.sin(now * 3 + x) > 0.2;
+    ctx.fillStyle = on ? '#4fffc8' : 'rgba(79,255,200,0.25)'; ctx.fillRect(x - 1.5, p.y - 8, 3, 8);
+    if (on) { const g = ctx.createRadialGradient(x, p.y - 8, 0, x, p.y - 8, 10); g.addColorStop(0, 'rgba(79,255,200,0.6)'); g.addColorStop(1, 'rgba(79,255,200,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, p.y - 8, 10, 0, 6.283); ctx.fill(); }
+  }
+  for (const p of parts) { ctx.globalAlpha = Math.max(0, 1 - p.life / p.max); ctx.fillStyle = p.col; ctx.fillRect(p.x - p.sz / 2, p.y - p.sz / 2, p.sz, p.sz); }
+  ctx.globalAlpha = 1;
+  if (phase !== 'crashed') drawLander();
+  if (L.y < -10) { // off the top: arrow marker
+    ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.beginPath(); ctx.moveTo(L.x, 6); ctx.lineTo(L.x - 6, 16); ctx.lineTo(L.x + 6, 16); ctx.closePath(); ctx.fill();
+  }
+  // HUD
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const hs = clamp(H * 0.026, 13, 30), hy = Math.max(30, H * 0.045), lx = Math.max(16, W * 0.025), rx = W - lx;
+  text('LUNAR LANDER', lx, hy, hs * 0.85, 'rgba(210,220,255,0.8)', 800, 'left', 4);
+  text('BEST ' + best, rx, hy, hs * 0.8, 'rgba(210,220,255,0.75)', 700, 'right', 2);
+  if (state !== 'attract') {
+    text(String(score), W / 2, hy, hs * 1.3, '#fff', 700);
+    const y0 = hy + hs * 1.6, line = hs * 1.15, alt = Math.max(0, Math.round(groundY(L.x) - (L.y + FOOT)));
+    const okX = Math.abs(L.vx) < SAFE_VX, okY = L.vy < SAFE_VY, okA = Math.abs(L.a) < SAFE_A;
+    text('ALTITUDE  ' + alt, lx, y0, hs * 0.62, 'rgba(210,220,255,0.8)', 600, 'left', 1);
+    text('H-SPEED  ' + Math.round(L.vx), lx, y0 + line, hs * 0.62, okX ? '#6dffa8' : '#ff8a7a', 600, 'left', 1);
+    text('V-SPEED  ' + Math.round(L.vy), lx, y0 + line * 2, hs * 0.62, okY ? '#6dffa8' : '#ff8a7a', 600, 'left', 1);
+    text('ANGLE  ' + Math.round(L.a * 57.3) + '\u00b0', lx, y0 + line * 3, hs * 0.62, okA ? '#6dffa8' : '#ff8a7a', 600, 'left', 1);
+    const fw = hs * 9, fy = y0 + line * 4;
+    text('FUEL', lx, fy, hs * 0.62, 'rgba(210,220,255,0.8)', 600, 'left', 1);
+    ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(lx + hs * 2.6, fy - hs * 0.22, fw, hs * 0.44);
+    const fr = L.fuel / FUEL; ctx.fillStyle = fr > 0.25 ? '#ffd36b' : '#ff6b5d'; ctx.fillRect(lx + hs * 2.6, fy - hs * 0.22, fw * fr, hs * 0.44);
+    text('SHIPS ' + '\u25B2'.repeat(Math.max(0, ships)), rx, y0, hs * 0.62, 'rgba(210,220,255,0.8)', 600, 'right', 2);
+  }
+  const big = Math.min(W * 0.075, H * 0.08), cy = H * 0.36;
+  if (state === 'attract') {
+    const g = ctx.createLinearGradient(W / 2 - big * 3.6, 0, W / 2 + big * 3.6, 0); g.addColorStop(0, '#c9d6ff'); g.addColorStop(0.5, '#ffffff'); g.addColorStop(1, '#ffd36b');
+    text('LUNAR LANDER', W / 2, cy, big, g, 800, 'center', big * 0.08);
+    ctx.globalAlpha = 0.55 + 0.35 * Math.sin(now * 2.4);
+    text('Press Space or click to play', W / 2, cy + big * 0.95, big * 0.3, '#e6ebff', 500); ctx.globalAlpha = 1;
+    text('\u2191 thrust   \u2022   \u2190 \u2192 rotate', W / 2, cy + big * 1.4, big * 0.22, 'rgba(210,220,255,0.55)', 500);
+  } else if (state === 'over') {
+    text('GAME OVER', W / 2, cy, big * 0.9, '#fff', 800, 'center', 4);
+    text('Score ' + score + (score >= best && score > 0 ? '  \u2022  New best!' : '  \u2022  Best ' + best), W / 2, cy + big * 0.8, big * 0.32, '#d6ddff', 500);
+    if (phaseT > 0.8) { ctx.globalAlpha = 0.55 + 0.35 * Math.sin(now * 2.4); text('Press Space or click to play again', W / 2, cy + big * 1.35, big * 0.26, '#e6ebff', 500); ctx.globalAlpha = 1; }
+  } else if (phase !== 'fly') {
+    text(msg, W / 2, cy, big * 0.55, phase === 'landed' ? '#6dffa8' : '#ff8a7a', 800, 'center', 4);
+    if (phase === 'landed') text('+' + gain, W / 2, cy + big * 0.7, big * 0.4, '#fff', 700);
+    if (phaseT > 0.6) { ctx.globalAlpha = 0.55 + 0.35 * Math.sin(now * 2.4); text('Press Space to continue', W / 2, cy + big * 1.25, big * 0.26, '#e6ebff', 500); ctx.globalAlpha = 1; }
+  }
+}
+
+function action() {
+  if (state === 'attract') { newGame(); return; }
+  if (state === 'over') { if (phaseT > 0.8) newGame(); return; }
+  if (phase !== 'fly' && phaseT > 0.6) newRound(true);
+}
+addEventListener('keydown', e => {
+  const k = keyOf(e); if (!k) return; e.preventDefault(); audioInit();
+  if (state === 'play') { if (k === 'left' || k === 'right' || k === 'up') K[k] = true; }
+  if ((k === 'space' || k === 'enter') && !e.repeat) action();
+});
+addEventListener('keyup', e => { const k = keyOf(e); if (state === 'play' && (k === 'left' || k === 'right' || k === 'up')) K[k] = false; });
+addEventListener('mousedown', e => { e.preventDefault(); audioInit(); if (e.button === 0) action(); });
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('resize', fit);
+
+let lastT = 0, lastDraw = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  if (state !== 'play' && t - lastDraw < 32) return;
+  const dt = Math.min(0.05, Math.max(0, (t - lastT) / 1000)); lastT = t; lastDraw = t;
+  update(dt); draw();
+}
+fit(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

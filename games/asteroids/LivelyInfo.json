@@ -1,0 +1,11 @@
+{
+  "AppVersion": "1.0.0.0",
+  "Title": "Asteroids",
+  "Desc": "Arrows to fly, Space to fire, Enter pauses.",
+  "Author": "Doug McInnes",
+  "License": "MIT",
+  "Contact": "https://github.com/dmcinnes/HTML5-Asteroids",
+  "Type": 1,
+  "Arguments": null,
+  "FileName": "index.html"
+}

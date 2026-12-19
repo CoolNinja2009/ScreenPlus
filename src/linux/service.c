@@ -578,6 +578,7 @@ static void run_messages(void)
             break;
         case WM_SP_UPDATE:  update_on_event(m.wp, m.lp); break;
         case WM_SP_SAMPLES: samples_on_event(m.wp, m.lp); break;
+        case WM_SP_GAMES:   games_on_event(m.wp, m.lp); break;
         case WM_SP_FORMAT:  sp_export_on_event(m.wp, m.lp); break;
         }
     }
@@ -870,6 +871,7 @@ int service_main(void)
     torrent_shutdown();
     update_shutdown();
     samples_shutdown();
+    games_shutdown();
     if (g_desk == DESK_KDE) kde_restore();
     else engine_stop();
     close(ls);

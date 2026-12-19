@@ -1,0 +1,11 @@
+{
+  "AppVersion": "1.0.0.0",
+  "Title": "T-Rex Runner",
+  "Desc": "Space/Up or click to jump, Down or right click to duck.",
+  "Author": "wayou (from the Chromium offline game by The Chromium Authors)",
+  "License": "BSD-3-Clause",
+  "Contact": "https://github.com/wayou/t-rex-runner",
+  "Type": 1,
+  "Arguments": null,
+  "FileName": "index.html"
+}

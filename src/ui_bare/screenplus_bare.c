@@ -901,6 +901,13 @@ static void library(SpView *v, const SpModel *m) {
 
     char names[16][64];
     int nc = collections(m, names, 14);
+    int gi = 0;                                    /* Games: always a chip, first after Favourites */
+    while (gi < nc && strcmp(names[gi], "Games")) gi++;
+    if (gi == nc && nc < 15) nc++;
+    if (gi < nc) {
+        for (int k = gi; k > 0; k--) memcpy(names[k], names[k - 1], 64);
+        snprintf(names[0], 64, "Games");
+    }
     const char *coll = v->group >= 2 && v->group - 2 < nc ? names[v->group - 2] : NULL;
     if (v->group >= 2 && !coll) v->group = 0;
     f = bare_file_chosen(ID("dlg.spp"));
@@ -968,7 +975,21 @@ static void library(SpView *v, const SpModel *m) {
                     wallpaper_card(v, m, &list->kids[vis_index[k]], vis_index[k], cw);
             }
         }
-        if (!shown)
+        static double games_asked;                 /* Download games pressed (the download reports by a notice) */
+        if (shown) games_asked = 0;
+        if (!shown && coll && !strcmp(coll, "Games"))
+            bare_column(.width = BARE_GROW, .height = 220, .align = BARE_CENTER, .justify = BARE_CENTER, .gap = 12) {
+                sp_icon(SPI_PLAY, 40, sp.accent);
+                sp_label("Games you play on the desktop", 18, sp.ink, BARE_SEMIBOLD);
+                sp_label("Mouse, Space, Enter and the arrow keys, while the desktop is focused", 15, sp.dim, BARE_REGULAR);
+                bool busy = games_asked > 0 && bare_time() - games_asked < 120.0;
+                if (sp_button(ID("lib.games"), SPI_DOWNLOAD, busy ? "Downloading games…" : "Download games", SP_BTN_PRIMARY).clicked &&
+                    !busy) {
+                    RUN(m, "games", "download");
+                    games_asked = bare_time();
+                }
+            }
+        else if (!shown)
             bare_column(.width = BARE_GROW, .height = 200, .align = BARE_CENTER, .justify = BARE_CENTER, .gap = 10) {
                 sp_icon(SPI_LIBRARY, 40, sp.dim);
                 sp_label(total ? "No wallpapers match" : "Your library is empty: Import a video, picture or web page",

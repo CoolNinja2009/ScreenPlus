@@ -1,0 +1,11 @@
+{
+  "AppVersion": "1.0.0.0",
+  "Title": "Tower Building",
+  "Desc": "Space or click to drop the block.",
+  "Author": "iamkun (BMQB, Inc.)",
+  "License": "MIT",
+  "Contact": "https://github.com/iamkun/tower_game",
+  "Type": 1,
+  "Arguments": null,
+  "FileName": "index.html"
+}

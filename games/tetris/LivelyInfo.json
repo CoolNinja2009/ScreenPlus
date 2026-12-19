@@ -1,0 +1,11 @@
+{
+  "AppVersion": "1.0.0.0",
+  "Title": "Tetris",
+  "Desc": "Arrows move and rotate, Space drops. Click rotates.",
+  "Author": "Jake Gordon",
+  "License": "MIT",
+  "Contact": "https://github.com/jakesgordon/javascript-tetris",
+  "Type": 1,
+  "Arguments": null,
+  "FileName": "index.html"
+}

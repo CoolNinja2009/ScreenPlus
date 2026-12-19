@@ -59,6 +59,7 @@ enum HitKind {
     HK_SCHED_PICK, HK_SCHED_HOUR,     /* Settings: day/night wallpaper and start hour; data 0 day, 1 night */
     HK_PLAY_SET,                      /* Library: play the shown collection or favourites as a slideshow (data 1: stop) */
     HK_PLAY_EVERY,                    /* Library: its minutes menu */
+    HK_GAMES,                         /* Library, Games chip: Download games */
     HK_DOWNLOAD_UPSCALE,              /* Customise: download the upscaling model */
     HK_MODEL_DL, HK_MODEL_DEL, HK_MODEL_CANCEL, HK_MODEL_USE, /* Settings: Model Manager (USE: an adult filter model) */
     HK_LAYOUT_MODE,                   /* Customise layout: a preset; data: LAYOUT_* */

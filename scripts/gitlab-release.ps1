@@ -142,7 +142,7 @@ if ($haveTools) {
     if (-not $cached) { foreach ($t in $toolNames) { Send-File "$toolDir\$t" "$toolUrl/$t" } }
 }
 New-Item -ItemType Directory -Force release | Out-Null
-Copy-Item $setup, "build\ScreenPlus-$ver-samples.zip", "build\ScreenPlus-$ver-samples.json" release\
+Copy-Item $setup, "build\ScreenPlus-$ver-samples.zip", "build\ScreenPlus-$ver-samples.json", "build\ScreenPlus-$ver-games.zip" release\
 Compress-Archive -Path build\*.spf -DestinationPath "release\ScreenPlus-$ver-sample-apps.zip"   # sample app wallpapers (Bare programs), one .spf each
 Compress-Archive -Path "$stage\*" -DestinationPath "release\ScreenPlus-$ver-win-x64-portable.zip"
 if ($env:VERSION) { Get-ChildItem release; exit 0 }   # the release job adds the sums and publishes

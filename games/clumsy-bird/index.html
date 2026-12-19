@@ -1,0 +1,60 @@
+<!DOCTYPE HTML>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <title>Clumsy Bird</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+            @font-face {
+                font-family: 'gamefont';
+                src: url('data/css/gamefont.woff') format('woff'),
+                     url('data/css/gamefont.ttf') format('truetype');
+                font-weight: normal;
+                font-style: normal;
+            }
+            html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+            body {
+                /* sky above the letterboxed game, ground colour below it */
+                background: linear-gradient(to bottom, #0099cc 0%, #0099cc 50%, #d3b76d 50%, #d3b76d 100%);
+                color: #fff;
+                user-select: none; -webkit-user-select: none;
+                touch-action: none;
+            }
+            #screen canvas {
+                position: absolute;
+                left: 0; right: 0; top: 0; bottom: 0;
+                margin: auto;
+                display: block;
+                image-rendering: pixelated;
+            }
+            body { image-rendering: pixelated; }
+        </style>
+    </head>
+    <body oncontextmenu="return false">
+        <div id="screen"></div>
+        <script type="text/javascript" src="js/melonJS-min.js"></script>
+        <script type="text/javascript" src="js/clumsy.js"></script>
+        <script type="text/javascript">
+            window.onReady(function onReady() {
+                game.onload();
+            });
+
+            // Wallpaper: continue the scenery into the bars around the
+            // letterboxed 900x600 game so it fills any screen shape.
+            function decorate() {
+                var c = document.querySelector('#screen canvas');
+                if (!c) return;
+                var r = c.getBoundingClientRect(), k = r.height / 600;
+                var groundTop = r.top + 504 * k;
+                document.body.style.backgroundImage =
+                    'url(data/img/ground.png), url(data/img/bg.png), ' +
+                    'linear-gradient(to bottom, #0099cc 0, #0099cc ' + groundTop + 'px, #d3b76d ' + groundTop + 'px)';
+                document.body.style.backgroundSize = 'auto ' + (96 * k) + 'px, auto ' + (504 * k) + 'px, 100% 100%';
+                document.body.style.backgroundPosition = r.left + 'px ' + groundTop + 'px, ' + r.left + 'px ' + r.top + 'px, 0 0';
+                document.body.style.backgroundRepeat = 'repeat-x, repeat-x, no-repeat';
+            }
+            window.addEventListener('resize', function () { setTimeout(decorate, 150); });
+            setTimeout(decorate, 300); setTimeout(decorate, 1500);
+        </script>
+    </body>
+</html>

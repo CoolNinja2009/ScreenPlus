@@ -1,0 +1,11 @@
+{
+  "AppVersion": "1.0.0.0",
+  "Title": "Pong",
+  "Desc": "Space or click to play. Up/Down or hold left click.",
+  "Author": "Jake Gordon",
+  "License": "MIT",
+  "Contact": "https://github.com/jakesgordon/javascript-pong",
+  "Type": 1,
+  "Arguments": null,
+  "FileName": "index.html"
+}

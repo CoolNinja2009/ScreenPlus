@@ -59,7 +59,9 @@ enum { WPFLAG_AUDIO   = 1,  /* audio-reactive (Lively "webaudio") */
        WPFLAG_NOCOOL  = 32, /* image the user took back to plain: the "interactive images" setting skips it */
        WPFLAG_DEPTHVIDEO = 64,   /* with WPFLAG_DEPTH: `thumb` is a video (going back makes it WP_VIDEO again) */
        WPFLAG_FAV     = 128,     /* a favourite (star) */
-       WPFLAG_PPTX    = 256 };   /* a presentation (pptx.c): `thumb` the .pptx, `path` PowerPoint's video of it */
+       WPFLAG_PPTX    = 256,     /* a presentation (pptx.c): `thumb` the .pptx, `path` PowerPoint's video of it */
+       WPFLAG_GAME    = 512 };   /* a game (games.c): the engine passes it Space, Enter and the arrow keys */
+#define GAMES_COLLECTION L"Games"   /* the collection the downloaded games go into (the Library's Games chip) */
 #define SP_TAGS_LEN 256            /* a wallpaper's collections: "Name;Other" */
 #define SP_SLIDE_SEC_DEFAULT 5
 

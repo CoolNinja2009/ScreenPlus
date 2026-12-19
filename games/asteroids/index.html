@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Asteroids</title>
+    <script src="jquery-1.4.1.min.js"></script>
+    <script src="vector_battle_regular.typeface.js"></script>
+    <script src="game.js"></script>
+    <style>
+      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #000; user-select: none; }
+      /* the game draws black vectors on white: invert it for a dark screen */
+      #canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #fff; filter: invert(1); }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas" width="780" height="540"></canvas>
+  </body>
+</html>

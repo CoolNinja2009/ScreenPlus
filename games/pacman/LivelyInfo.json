@@ -1,0 +1,11 @@
+{
+  "AppVersion": "1.0.0.0",
+  "Title": "Pac-Man",
+  "Desc": "Space or click to start, arrows or clicks to steer.",
+  "Author": "Dale Harvey",
+  "License": "WTFPL",
+  "Contact": "https://github.com/daleharvey/pacman",
+  "Type": 1,
+  "Arguments": null,
+  "FileName": "index.html"
+}

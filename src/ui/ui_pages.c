@@ -42,6 +42,18 @@ static void ui_trprintf(wchar_t *dst, size_t cap, const wchar_t *fmt, ...)
 #define PAD       32.0f
 
 static const wchar_t *k_filters[] = { L"All", L"Images", L"Videos", L"HTML", L"Recent" };
+#define FILTER_CHIPS ((int)SP_COUNTOF(k_filters) + 2)   /* then Favourites (filter 5) and Games (the collection Games) */
+
+static const wchar_t *filter_label(int i)
+{
+    return i < (int)SP_COUNTOF(k_filters) ? k_filters[i] : i == (int)SP_COUNTOF(k_filters) ? L"Favourites" : L"Games";
+}
+
+static int filter_on(const Ui *u, int i)
+{
+    if (i == FILTER_CHIPS - 1) return u->filter == 6 && str_ieq(u->coll, GAMES_COLLECTION);
+    return u->filter == i;
+}
 
 /* ================================================================ helpers */
 
@@ -554,14 +566,15 @@ static float draw_filters(Ui *u, float x, float y, float w)
     float cx = x, rowY = y;
     D2D1_RECT_F selected = { 0 };
     int selectedId = 0;
-    for (int i = 0; i < (int)SP_COUNTOF(k_filters) + 1; i++) {
-        const wchar_t *label = i < (int)SP_COUNTOF(k_filters) ? k_filters[i] : L"Favourites";
+    for (int i = 0; i < FILTER_CHIPS; i++) {
+        const wchar_t *label = filter_label(i);
         float chipW = ui_text_width(label, u->fCenter) + 30;
         if (cx + chipW > right && cx > x) { cx = x; y += 38; }
-        if (u->filter == i) { selected = rectf(cx, y, chipW, 30); selectedId = HIT_ID(HK_FILTER, i); }
+        if (filter_on(u, i)) { selected = rectf(cx, y, chipW, 30); selectedId = HIT_ID(HK_FILTER, i); }
         cx += chipW + 8;
     }
     for (int k = 0; k < nc; k++) {
+        if (str_ieq(names[k], GAMES_COLLECTION)) continue;   /* its own chip */
         float chipW = SP_MIN(ui_text_width(names[k], u->fCenter) + 30, 220.0f);
         if (cx + chipW > right && cx > x) { cx = x; y += 38; }
         if (u->filter == 6 && str_ieq(u->coll, names[k])) {
@@ -612,14 +625,15 @@ static float draw_filters(Ui *u, float x, float y, float w)
     for (int pass = 0; pass < 2; pass++) {
         cx = x;
         y = rowY;
-        for (int i = 0; i < (int)SP_COUNTOF(k_filters) + 1; i++) {
-            const wchar_t *label = i < (int)SP_COUNTOF(k_filters) ? k_filters[i] : L"Favourites";
+        for (int i = 0; i < FILTER_CHIPS; i++) {
+            const wchar_t *label = filter_label(i);
             float chipW = ui_text_width(label, u->fCenter) + 30;
             if (cx + chipW > right && cx > x) { cx = x; y += 38; }
-            draw_filter_chip(u, HIT_ID(HK_FILTER, i), rectf(cx, y, chipW, 30), label, u->filter == i, pass);
+            draw_filter_chip(u, HIT_ID(HK_FILTER, i), rectf(cx, y, chipW, 30), label, filter_on(u, i), pass);
             cx += chipW + 8;
         }
         for (int k = 0; k < nc; k++) {
+            if (str_ieq(names[k], GAMES_COLLECTION)) continue;
             float chipW = SP_MIN(ui_text_width(names[k], u->fCenter) + 30, 220.0f);
             if (cx + chipW > right && cx > x) { cx = x; y += 38; }
             draw_filter_chip(u, HIT_ID(HK_COLL, k), rectf(cx, y, chipW, 30), names[k],
@@ -969,6 +983,45 @@ static float draw_empty(Ui *u, float x, float y, float w, int noResults)
     return y + h;
 }
 
+static int games_busy(void)
+{
+    GamesState st;
+    games_get(&st);
+    return st.busy;
+}
+
+/* The Games chip with no games yet (or while they download): one button in the middle that fetches them. */
+static float draw_games(Ui *u, float x, float y, float w)
+{
+    Theme *t = &u->t;
+    GamesState st;
+    games_get(&st);
+    float h = 190.0f;
+    D2D1_RECT_F r = rectf(x, y, w, h);
+    ui_glass(r, 18, 0, 0);
+    ui_icon(GL_PLAY, u->fIconL, rectf(x, y + 22, w, 50), t->accent);
+    const wchar_t *title = st.busy ? L"Getting your games" : L"Games you play on the desktop";
+    float tw = ui_text_width(title, u->fHeading);
+    ui_text(title, u->fHeading, rectf(x + (w - tw) * 0.5f, y + 76, tw + 4, 30), t->text);
+    const wchar_t *line = st.busy ? st.text : st.text[0] ? st.text : L"Mouse, Space, Enter and the arrow keys, while the desktop is focused";
+    float lw = SP_MIN(ui_text_width(line, u->fSmall) + 4, w - 32);
+    ui_text(line, u->fSmall, rectf(x + (w - lw) * 0.5f, y + 106, lw, 22), t->text2);
+    if (st.busy) {
+        float bw = SP_MIN(320.0f, w - 64), bx = x + (w - bw) * 0.5f, by = y + 146;
+        ui_rrect(rectf(bx, by, bw, 6), 3, col_a(t->text, 0.12f));
+        if (st.percent >= 0) ui_rrect(rectf(bx, by, bw * st.percent / 100.0f, 6), 3, t->accent);
+        else {
+            float p = (float)fmod(time_ms() / 1400.0, 1.0);
+            ui_rrect(rectf(bx + (bw - bw * 0.3f) * p, by, bw * 0.3f, 6), 3, t->accent);
+            ui_animate();
+        }
+        return y + h;
+    }
+    float bw = ui_button_width(L"Download games", GL_DOWNLOAD);
+    ui_button(HIT_ID(HK_GAMES, 0), rectf(x + (w - bw) * 0.5f, y + 138, bw, 36), L"Download games", GL_DOWNLOAD, BTN_PRIMARY);
+    return y + h;
+}
+
 static void draw_library(Ui *u, float cx, float cw)
 {
     float x = cx + PAD, w = cw - PAD * 2;
@@ -1001,7 +1054,8 @@ static void draw_library(Ui *u, float cx, float cw)
     y += 24;
     y = draw_filters(u, x, y, w);
     y += 16;
-    if (!g_app.cfg.count) y = draw_empty(u, x, y, w, 0);
+    if (filter_on(u, FILTER_CHIPS - 1) && (!u->viewCount || games_busy())) y = draw_games(u, x, y, w);
+    else if (!g_app.cfg.count) y = draw_empty(u, x, y, w, 0);
     else if (!u->viewCount) y = draw_empty(u, x, y, w, 1);
     else y = draw_grid(u, x, y, w);
     y += 28;
@@ -4904,8 +4958,13 @@ void pages_activate(int id, int dbl)
         pages_rebuild_view();
         break;
     case HK_FILTER:
-        u->filter = data;
-        u->coll[0] = 0;
+        if (data == FILTER_CHIPS - 1) {                    /* Games: the collection, shown even before it exists */
+            u->filter = 6;
+            str_copy(u->coll, SP_COUNTOF(u->coll), GAMES_COLLECTION);
+        } else {
+            u->filter = data;
+            u->coll[0] = 0;
+        }
         pages_rebuild_view();
         break;
     case HK_COLL: {
@@ -4935,6 +4994,7 @@ void pages_activate(int id, int dbl)
         }
         break;
     case HK_SORT:          sort_menu(id); break;
+    case HK_GAMES:         games_download(NULL, TRUE); break;
     case HK_LANGUAGE:      language_menu(id); break;
     case HK_PLAY_EVERY:    play_every_menu(id); break;
     case HK_PLAY_SET:

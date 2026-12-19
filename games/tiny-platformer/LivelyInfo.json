@@ -1,0 +1,11 @@
+{
+  "AppVersion": "1.0.0.0",
+  "Title": "Tiny Platformer",
+  "Desc": "Arrows to run, Space to jump. Mouse buttons work too.",
+  "Author": "Jake Gordon",
+  "License": "MIT",
+  "Contact": "https://github.com/jakesgordon/javascript-tiny-platformer",
+  "Type": 1,
+  "Arguments": null,
+  "FileName": "index.html"
+}

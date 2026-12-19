@@ -241,6 +241,7 @@ void app_exit(void)
     store_shutdown();
     update_shutdown();
     samples_shutdown();
+    games_shutdown();
     pptx_shutdown();
     ui_destroy();
     supervisor_stop();
@@ -347,6 +348,9 @@ static LRESULT CALLBACK shell_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_SP_SAMPLES:
         samples_on_event(wp, lp);
+        return 0;
+    case WM_SP_GAMES:
+        games_on_event(wp, lp);
         return 0;
     case WM_SP_PPTX:
         pptx_on_event(wp, lp);

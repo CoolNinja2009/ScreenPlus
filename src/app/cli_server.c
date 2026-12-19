@@ -2284,6 +2284,31 @@ static void cmd_samples(Reply *r, const Req *q)
     sb_puts(&r->data, "}");
 }
 
+/* games download [zip]: the Games playlist from the latest release (or a games zip on disk); games status (games.c). */
+static void cmd_games(Reply *r, const Req *q)
+{
+    const wchar_t *sub = q->argc > 1 ? q->argv[1] : L"status";
+    if (str_ieq(sub, L"download") || str_ieq(sub, L"update")) {
+        wchar_t zip[SP_MAX_PATH] = L"";
+        if (q->argc > 2) str_copy(zip, SP_COUNTOF(zip), q->argv[2]);   /* a full path: the app has its own folder */
+        if (!games_download(zip, FALSE)) {
+            fail(r, L"The games are already downloading.");
+            return;
+        }
+    } else if (!str_ieq(sub, L"status")) {
+        fail(r, L"Usage: screenplus games [download [games.zip] | status]");
+        return;
+    }
+    GamesState st;
+    games_get(&st);
+    int n = games_count();
+    if (st.busy) say(r, L"Games: %ls\n", st.text);
+    else say(r, L"Games: %d in the library%ls%ls\n", n, st.text[0] ? L" · " : L"", st.text);
+    sb_printf(&r->data, "{\"busy\":%s,\"count\":%d,\"text\":", st.busy ? "true" : "false", n);
+    jstr(&r->data, st.text);
+    sb_puts(&r->data, "}");
+}
+
 static void setting_reply(Reply *r, size_t i, int v)
 {
     say(r, L"%ls = %ls\n", k_settings[i].key, setting_text(k_settings[i].kind, v));
@@ -2652,6 +2677,8 @@ static void run(Reply *r, const Req *q)
         cmd_update(r, q);
     } else if (str_ieq(c, L"samples")) {
         cmd_samples(r, q);
+    } else if (str_ieq(c, L"games")) {
+        cmd_games(r, q);
     } else {
         fail(r, L"Unknown command \"%ls\". See: screenplus help", c);
     }

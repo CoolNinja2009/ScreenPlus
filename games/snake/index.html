@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Snake</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#05070d}
+canvas{display:block;position:fixed;left:0;top:0;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+'use strict';
+// Snake - Screen+ games playlist. MIT.
+const FONT = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const KN = {ArrowLeft:'left',ArrowUp:'up',ArrowRight:'right',ArrowDown:'down',Left:'left',Up:'up',Right:'right',Down:'down',Space:'space',' ':'space',Spacebar:'space',Enter:'enter',NumpadEnter:'enter'};
+const KC = {37:'left',38:'up',39:'right',40:'down',32:'space',13:'enter'};
+const keyOf = e => KN[e.code] || KN[e.key] || KC[e.keyCode] || null;
+const DIRS = {up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0]};
+
+let AC = null, master = null;
+function audioInit() {
+  if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = 0.08; master.connect(AC.destination); } catch (e) { AC = null; } }
+  if (AC && AC.state === 'suspended') AC.resume();
+}
+function tone(f, d, type = 'sine', v = 0.5, slide = 1) {
+  if (!AC || state === 'attract') return;
+  const t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  if (slide !== 1) o.frequency.exponentialRampToValueAtTime(Math.max(30, f * slide), t + d);
+  g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + d + 0.02);
+}
+
+let W = 0, H = 0, DPR = 1, bg = null, hb = 60, cs = 30, cols = 0, rows = 0, ox = 0, oy = 0;
+let state = 'attract', stateT = 0, now = 0, score = 0, eaten = 0, deadT = 0;
+let best = +(localStorage.getItem('sp.snake.best') || 0);
+let body = [], prev = [], dir = [1, 0], queue = [], food = null, bonus = null, acc = 0, parts = [];
+
+function fit() {
+  DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  hb = Math.max(56, H * 0.085);
+  const m = Math.max(14, Math.min(W, H) * 0.03), aw = W - m * 2, ah = H - hb - m;
+  if (state === 'play' || state === 'paused') cs = Math.min(aw / cols, ah / rows);
+  else {
+    cs = Math.round(clamp(Math.min(W, H - hb) / 24, 20, 72));
+    const nc = Math.max(10, Math.floor(aw / cs)), nr = Math.max(10, Math.floor(ah / cs));
+    if (nc !== cols || nr !== rows) { cols = nc; rows = nr; if (state === 'over') state = 'attract'; resetSnake(); }
+    cs = Math.min(aw / cols, ah / rows);
+  }
+  ox = (W - cols * cs) / 2; oy = hb + (H - hb - rows * cs) / 2 - m * 0.3;
+  makeBg(); draw();
+}
+function makeBg() {
+  bg = document.createElement('canvas'); bg.width = cv.width; bg.height = cv.height;
+  const b = bg.getContext('2d'); b.setTransform(DPR, 0, 0, DPR, 0, 0);
+  let g = b.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#070a16'); g.addColorStop(1, '#04050b');
+  b.fillStyle = g; b.fillRect(0, 0, W, H);
+  g = b.createRadialGradient(W * 0.3, H * 0.3, 0, W * 0.3, H * 0.3, Math.max(W, H) * 0.6); g.addColorStop(0, 'rgba(0,200,170,0.10)'); g.addColorStop(1, 'rgba(0,0,0,0)'); b.fillStyle = g; b.fillRect(0, 0, W, H);
+  g = b.createRadialGradient(W * 0.75, H * 0.8, 0, W * 0.75, H * 0.8, Math.max(W, H) * 0.6); g.addColorStop(0, 'rgba(170,40,255,0.10)'); g.addColorStop(1, 'rgba(0,0,0,0)'); b.fillStyle = g; b.fillRect(0, 0, W, H);
+  const p = cs * 0.25;
+  b.fillStyle = 'rgba(0,0,0,0.35)'; b.fillRect(ox - p, oy - p, cols * cs + p * 2, rows * cs + p * 2);
+  b.strokeStyle = 'rgba(80,255,210,0.22)'; b.lineWidth = 1.5; b.strokeRect(ox - p, oy - p, cols * cs + p * 2, rows * cs + p * 2);
+  b.fillStyle = 'rgba(120,200,255,0.10)'; const d = Math.max(1.5, cs * 0.07);
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) b.fillRect(ox + (x + 0.5) * cs - d / 2, oy + (y + 0.5) * cs - d / 2, d, d);
+}
+
+function resetSnake() {
+  const cx = Math.floor(cols / 3), cy = Math.floor(rows / 2);
+  body = []; for (let i = 0; i < 5; i++) body.push([cx - i, cy]);
+  prev = body.map(p => p.slice()); dir = [1, 0]; queue = []; acc = 0; eaten = 0; bonus = null; parts = [];
+  food = freeCell();
+}
+function occupied(x, y, upto = body.length) { for (let i = 0; i < upto; i++) if (body[i][0] === x && body[i][1] === y) return true; return false; }
+function freeCell() {
+  for (let k = 0; k < 2000; k++) { const x = Math.floor(Math.random() * cols), y = Math.floor(Math.random() * rows); if (!occupied(x, y) && !(food && food[0] === x && food[1] === y)) return [x, y]; }
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (!occupied(x, y)) return [x, y];
+  return null;
+}
+const interval = () => state === 'attract' ? 0.075 : Math.max(0.055, 0.115 - eaten * 0.0012);
+
+function newGame() { state = 'play'; stateT = 0; score = 0; fit(); resetSnake(); }
+function toAttract() { state = 'attract'; stateT = 0; fit(); resetSnake(); }
+
+// flood fill free area from a cell, treating the body (minus its tail) as walls
+function area(sx, sy, limit) {
+  const seen = new Uint8Array(cols * rows);
+  for (let i = 0; i < body.length - 1; i++) seen[body[i][1] * cols + body[i][0]] = 1;
+  if (seen[sy * cols + sx]) return 0;
+  const st = [sy * cols + sx]; seen[st[0]] = 1; let n = 0;
+  while (st.length && n < limit) {
+    const j = st.pop(), x = j % cols, y = (j / cols) | 0; n++;
+    if (x > 0 && !seen[j - 1]) { seen[j - 1] = 1; st.push(j - 1); }
+    if (x < cols - 1 && !seen[j + 1]) { seen[j + 1] = 1; st.push(j + 1); }
+    if (y > 0 && !seen[j - cols]) { seen[j - cols] = 1; st.push(j - cols); }
+    if (y < rows - 1 && !seen[j + cols]) { seen[j + cols] = 1; st.push(j + cols); }
+  }
+  return n;
+}
+function aiDir() {
+  const h = body[0], tgt = bonus || food; let bestD = dir, bestS = -1e9;
+  for (const d of Object.values(DIRS)) {
+    if (d[0] === -dir[0] && d[1] === -dir[1]) continue;
+    const x = h[0] + d[0], y = h[1] + d[1];
+    if (x < 0 || y < 0 || x >= cols || y >= rows || occupied(x, y, body.length - 1)) continue;
+    const a = area(x, y, body.length * 2 + 20);
+    let s = tgt ? -(Math.abs(tgt[0] - x) + Math.abs(tgt[1] - y)) : 0;
+    if (a < body.length + 4) s -= 10000 - a * 10;
+    s += Math.random() * 0.6;
+    if (s > bestS) { bestS = s; bestD = d; }
+  }
+  return bestD;
+}
+
+function step() {
+  prev = body.map(p => p.slice());
+  if (state === 'attract') dir = aiDir();
+  else { while (queue.length) { const d = queue.shift(); if (!(d[0] === -dir[0] && d[1] === -dir[1]) && !(d[0] === dir[0] && d[1] === dir[1])) { dir = d; break; } } }
+  const h = [body[0][0] + dir[0], body[0][1] + dir[1]];
+  if (h[0] < 0 || h[1] < 0 || h[0] >= cols || h[1] >= rows || occupied(h[0], h[1], body.length - 1)) { die(); return; }
+  body.unshift(h);
+  let grow = false;
+  if (food && h[0] === food[0] && h[1] === food[1]) {
+    grow = true; eaten++; addScore(10); pop(food, '#3dffc5'); food = freeCell();
+    tone(440 + Math.min(eaten, 40) * 12, 0.08, 'triangle', 0.4, 1.5);
+    if (eaten % 5 === 0 && !bonus) { bonus = freeCell(); if (bonus) bonus.t = 7; }
+  } else if (bonus && h[0] === bonus[0] && h[1] === bonus[1]) {
+    grow = true; addScore(50); pop(bonus, '#ffd34d'); bonus = null; tone(880, 0.2, 'square', 0.15, 1.5);
+  }
+  if (!grow) body.pop();
+  if (state === 'attract' && body.length > cols * rows * 0.3) die(); // keep the demo from filling the board
+}
+function pop(c, col) {
+  const x = ox + (c[0] + 0.5) * cs, y = oy + (c[1] + 0.5) * cs;
+  for (let i = 0; i < 16; i++) { const a = Math.random() * 6.283, v = (0.3 + Math.random()) * cs * 5; parts.push({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: 0.4 + Math.random() * 0.4, col}); }
+}
+function die() {
+  deadT = 0; tone(150, 0.5, 'sawtooth', 0.25, 0.4);
+  for (let i = 0; i < body.length; i += Math.max(1, Math.floor(body.length / 40))) pop(body[i], i ? '#38e8ff' : '#ff5d8a');
+  if (state === 'play') { state = 'over'; stateT = 0; localStorage.setItem('sp.snake.best', best); }
+  else { state = 'attractDead'; }
+}
+function addScore(n) { if (state !== 'play') return; score += n; if (score > best) { best = score; localStorage.setItem('sp.snake.best', best); } }
+
+function update(dt) {
+  stateT += dt; now += dt;
+  for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.life += dt; if (p.life > p.max) { parts.splice(i, 1); continue; } p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.94; p.vy *= 0.94; }
+  if (state === 'attractDead') { deadT += dt; if (deadT > 1.2) { state = 'attract'; resetSnake(); } return; }
+  if (state === 'over') { if (stateT > 30) toAttract(); return; }
+  if (state === 'paused') return;
+  if (bonus) { bonus.t -= dt; if (bonus.t <= 0) bonus = null; }
+  acc += dt;
+  const iv = interval();
+  while (acc >= iv) { acc -= iv; step(); if (state !== 'play' && state !== 'attract') { acc = 0; break; } }
+}
+
+function text(s, x, y, size, col, weight = 600, align = 'center', spacing = 0) {
+  ctx.font = `${weight} ${size}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillStyle = col;
+  if ('letterSpacing' in ctx) ctx.letterSpacing = spacing + 'px';
+  ctx.fillText(s, x, y); if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+}
+function glowDot(x, y, r, col, a) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3); g.addColorStop(0, col.replace('A', a)); g.addColorStop(1, col.replace('A', 0));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 3, 0, 6.283); ctx.fill();
+}
+
+function draw() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.drawImage(bg, 0, 0, W, H);
+  const moving = state === 'play' || state === 'attract';
+  const t = moving ? clamp(acc / interval(), 0, 1) : 1;
+  const P = (i) => { const a = prev[Math.min(i, prev.length - 1)] || body[i], b = body[i]; return [ox + (a[0] + (b[0] - a[0]) * t + 0.5) * cs, oy + (a[1] + (b[1] - a[1]) * t + 0.5) * cs]; };
+  // food
+  if (food) {
+    const x = ox + (food[0] + 0.5) * cs, y = oy + (food[1] + 0.5) * cs, pul = 1 + 0.12 * Math.sin(now * 5);
+    glowDot(x, y, cs * 0.35 * pul, 'rgba(255,70,140,A)', 0.45);
+    ctx.fillStyle = '#ff5d9a'; ctx.beginPath(); ctx.arc(x, y, cs * 0.26 * pul, 0, 6.283); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.beginPath(); ctx.arc(x - cs * 0.08, y - cs * 0.08, cs * 0.07, 0, 6.283); ctx.fill();
+  }
+  if (bonus) {
+    const x = ox + (bonus[0] + 0.5) * cs, y = oy + (bonus[1] + 0.5) * cs, a = bonus.t < 2 ? (Math.sin(now * 20) > 0 ? 1 : 0.35) : 1;
+    ctx.globalAlpha = a; glowDot(x, y, cs * 0.4, 'rgba(255,210,60,A)', 0.5);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(now * 2); ctx.fillStyle = '#ffd34d';
+    ctx.beginPath(); for (let k = 0; k < 10; k++) { const r = k % 2 ? cs * 0.16 : cs * 0.36, an = k * Math.PI / 5; ctx.lineTo(Math.cos(an) * r, Math.sin(an) * r); } ctx.closePath(); ctx.fill(); ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+  // snake
+  const dead = state === 'over' || state === 'attractDead';
+  const fade = state === 'attractDead' ? Math.max(0, 1 - deadT / 1.0) : state === 'over' ? 0.35 : 1;
+  if (body.length && fade > 0) {
+    const pts = []; for (let i = 0; i < body.length; i++) pts.push(P(i));
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    // outer glow as a single path
+    ctx.globalAlpha = 0.16 * fade; ctx.strokeStyle = '#38ffd0'; ctx.lineWidth = cs * 1.05;
+    ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.stroke();
+    ctx.globalAlpha = fade;
+    const n = pts.length;
+    for (let i = n - 1; i > 0; i--) {
+      const k = i / Math.max(1, n - 1), hue = 165 + k * 120;
+      ctx.strokeStyle = dead ? '#5a6080' : `hsl(${hue},100%,${62 - k * 10}%)`; ctx.lineWidth = cs * (0.66 - k * 0.16);
+      ctx.beginPath(); ctx.moveTo(pts[i][0], pts[i][1]); ctx.lineTo(pts[i - 1][0], pts[i - 1][1]); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = cs * 0.12;
+    ctx.beginPath(); for (let i = 0; i < Math.min(n, 60); i++) i ? ctx.lineTo(pts[i][0], pts[i][1]) : ctx.moveTo(pts[i][0], pts[i][1]); ctx.stroke();
+    // head
+    const [hx, hy] = pts[0];
+    if (!dead) glowDot(hx, hy, cs * 0.4, 'rgba(60,255,210,A)', 0.35);
+    ctx.fillStyle = dead ? '#ff5d8a' : '#bfffee'; ctx.beginPath(); ctx.arc(hx, hy, cs * 0.4, 0, 6.283); ctx.fill();
+    const ex = dir[0], ey = dir[1], px = -ey, py = ex;
+    ctx.fillStyle = '#04120e';
+    for (const sgn of [-1, 1]) { ctx.beginPath(); ctx.arc(hx + ex * cs * 0.13 + px * sgn * cs * 0.17, hy + ey * cs * 0.13 + py * sgn * cs * 0.17, cs * 0.08, 0, 6.283); ctx.fill(); }
+    ctx.globalAlpha = 1;
+  }
+  for (const p of parts) { ctx.globalAlpha = 1 - p.life / p.max; ctx.fillStyle = p.col; const z = Math.max(2, cs * 0.12); ctx.fillRect(p.x - z / 2, p.y - z / 2, z, z); }
+  ctx.globalAlpha = 1;
+  // HUD
+  const hs = clamp(hb * 0.3, 14, 30), hy = hb * 0.5, lx = ox, rx = ox + cols * cs;
+  text('SNAKE', lx, hy, hs * 0.85, 'rgba(170,255,230,0.8)', 800, 'left', 5);
+  text('BEST ' + best, rx, hy, hs * 0.8, 'rgba(170,255,230,0.75)', 700, 'right', 2);
+  if (state !== 'attract' && state !== 'attractDead') text(String(score), W / 2, hy, hs * 1.3, '#fff', 700);
+  const big = Math.min(W * 0.11, H * 0.11), cy = oy + rows * cs * 0.5;
+  if (state === 'attract' || state === 'attractDead') {
+    ctx.fillStyle = 'rgba(4,5,11,0.3)'; ctx.fillRect(0, 0, W, H);
+    const g = ctx.createLinearGradient(W / 2 - big * 1.8, 0, W / 2 + big * 1.8, 0); g.addColorStop(0, '#38ffd0'); g.addColorStop(1, '#b46bff');
+    text('SNAKE', W / 2, cy - big * 0.2, big, g, 800, 'center', big * 0.12);
+    ctx.globalAlpha = 0.55 + 0.35 * Math.sin(now * 2.4);
+    text('Press Space or click to play', W / 2, cy + big * 0.75, big * 0.27, '#e0fff6', 500); ctx.globalAlpha = 1;
+    text('Arrow keys steer  \u2022  Space pauses', W / 2, cy + big * 1.2, big * 0.19, 'rgba(170,255,230,0.5)', 500);
+  } else if (state === 'paused') {
+    ctx.fillStyle = 'rgba(4,5,11,0.5)'; ctx.fillRect(0, 0, W, H);
+    text('PAUSED', W / 2, cy, big * 0.6, '#fff', 800, 'center', 8);
+    text('Press Space to continue', W / 2, cy + big * 0.6, big * 0.22, '#d0fff2', 500);
+  } else if (state === 'over') {
+    ctx.fillStyle = 'rgba(4,5,11,0.45)'; ctx.fillRect(0, 0, W, H);
+    text('GAME OVER', W / 2, cy - big * 0.3, big * 0.7, '#fff', 800, 'center', 5);
+    text('Score ' + score + (score >= best && score > 0 ? '  \u2022  New best!' : '  \u2022  Best ' + best), W / 2, cy + big * 0.35, big * 0.25, '#d0fff2', 500);
+    if (stateT > 0.6) { ctx.globalAlpha = 0.55 + 0.35 * Math.sin(now * 2.4); text('Press Space or click to play again', W / 2, cy + big * 0.85, big * 0.21, '#e0fff6', 500); ctx.globalAlpha = 1; }
+  }
+}
+
+function startOrToggle() {
+  if (state === 'attract' || state === 'attractDead' || (state === 'over' && stateT > 0.6)) newGame();
+  else if (state === 'play') state = 'paused';
+  else if (state === 'paused') state = 'play';
+}
+addEventListener('keydown', e => {
+  const k = keyOf(e); if (!k) return; e.preventDefault(); audioInit();
+  if (DIRS[k]) {
+    if (state === 'attract' || state === 'attractDead') { newGame(); }
+    if (state === 'paused') state = 'play';
+    if (state === 'play' && queue.length < 3) queue.push(DIRS[k]);
+  } else if (!e.repeat) startOrToggle();
+});
+addEventListener('mousedown', e => { e.preventDefault(); audioInit(); if (e.button === 0) startOrToggle(); });
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('resize', fit);
+
+let lastT = 0, lastDraw = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  if (state !== 'play' && t - lastDraw < 32) return;
+  const dt = Math.min(0.05, Math.max(0, (t - lastT) / 1000)); lastT = t; lastDraw = t;
+  update(dt); draw();
+}
+fit(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -355,6 +355,7 @@ static const wchar_t k_help[] =
     L"  store adult [model use <key> | model download | model delete]   the adult filter's models; the chosen one judges every picture\n"
     L"  samples install                        every sample wallpaper (setup's optional download)\n"
     L"  samples [check | update | status]      which downloaded samples changed in the latest release; update: replace them\n"
+    L"  games [download [games.zip] | status]  the Games playlist: downloads the games into the collection Games\n"
     L"  vcredist [install]                     the Microsoft Visual C++ runtime that Make wallpaper cooler needs\n"
     L"  startup [on | off]                     start Screen+ when you sign in (a logon task)\n"
     L"  screensaver [on | off | preview]       Screen+ as the Windows screensaver\n"

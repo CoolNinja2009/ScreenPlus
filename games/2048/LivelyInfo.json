@@ -1,0 +1,11 @@
+{
+  "AppVersion": "1.0.0.0",
+  "Title": "2048",
+  "Desc": "Arrow keys or mouse drag to slide tiles.",
+  "Author": "Gabriele Cirulli",
+  "License": "MIT",
+  "Contact": "https://github.com/gabrielecirulli/2048",
+  "Type": 1,
+  "Arguments": null,
+  "FileName": "index.html"
+}

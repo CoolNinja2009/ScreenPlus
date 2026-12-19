@@ -1,0 +1,11 @@
+{
+  "AppVersion": "1.0.0.0",
+  "Title": "Clumsy Bird",
+  "Desc": "Space, Up or click to flap.",
+  "Author": "Ellison Leão",
+  "License": "GPL-3.0",
+  "Contact": "https://github.com/ellisonleao/clumsy-bird",
+  "Type": 1,
+  "Arguments": null,
+  "FileName": "index.html"
+}

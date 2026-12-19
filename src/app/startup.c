@@ -24,6 +24,12 @@ void startup_sync(void)
 {
     wchar_t exe[SP_MAX_PATH];
     AutostartKind kind = autostart_query(exe, SP_COUNTOF(exe));
+    wchar_t over[8];
+    BOOL testCopy = GetEnvironmentVariableW(L"SCREENPLUS_DATA_DIR", over, SP_COUNTOF(over)) > 0;   /* never takes the installed copy's task */
+    if (testCopy) {
+        g_app.cfg.s.startWithWindows = kind != AUTOSTART_OFF && str_ieq(exe, paths_launch_exe());
+        return;
+    }
     if (kind == AUTOSTART_RUN || (kind == AUTOSTART_TASK && !str_ieq(exe, paths_launch_exe()))) startup_set_enabled(TRUE);
     g_app.cfg.s.startWithWindows = kind != AUTOSTART_OFF;
 }

@@ -70,6 +70,7 @@ static const char k_help[] =
     "  rename <wallpaper> <new name>\n"
     "  preview <wallpaper>   Record a page's preview picture if it has none\n"
     "  collection [list | add <name> <wallpaper>... | remove <name> <wallpaper>... | play <name> [every <minutes>]]\n"
+    "  games [download [games.zip] | status]   The Games playlist: downloads the games into the collection Games\n"
     "  look [set <key> <value>... | reset]   Colour grading of what's showing\n"
     "  upscale [off|smooth|sharp]            Upscaling of a video or image smaller than the display\n"
     "  layout [fill|fit|fit-width|fit-height|stretch|original | custom <x> <y> <w> <h>] [border black|blur|mirror|edges|color [#RRGGBB]] | reset\n"

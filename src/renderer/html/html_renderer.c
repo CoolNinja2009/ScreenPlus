@@ -15,8 +15,9 @@
  * Interactivity: desktop mouse input arrives from the engine (raw input, only while the
  * cursor is over the desktop) and is injected with the DevTools protocol
  * (Input.dispatchMouseEvent): trusted events with :hover/isTrusted semantics and no focus
- * changes. Lively / Wallpaper Engine APIs are provided by wallpaper_api.c. Keyboard input is
- * never forwarded. */
+ * changes. Lively / Wallpaper Engine APIs are provided by wallpaper_api.c. Keyboard input reaches only games
+ * (WPFLAG_GAME), and only Space, Enter and the arrows while the desktop has the keyboard (engine.c handle_raw_key):
+ * Input.dispatchKeyEvent, trusted keydown/keyup on the page. */
 #include "../renderer.h"
 #include "../../common/util.h"
 #include "../../common/log.h"
@@ -1044,10 +1045,37 @@ static HRESULT on_moved(HtmlRenderer *r, void *a, void *b)
     return S_OK;
 }
 
+static void send_key(HtmlRenderer *r, const RendererInput *in)
+{
+    const char *key, *code, *text = NULL;
+    switch (in->key) {
+    case VK_SPACE:  key = " "; code = "Space"; text = " "; break;
+    case VK_RETURN: key = "Enter"; code = "Enter"; text = "\\r"; break;
+    case VK_LEFT:   key = code = "ArrowLeft"; break;
+    case VK_UP:     key = code = "ArrowUp"; break;
+    case VK_RIGHT:  key = code = "ArrowRight"; break;
+    case VK_DOWN:   key = code = "ArrowDown"; break;
+    default: return;
+    }
+    BOOL down = in->kind == RIN_KEYDOWN;
+    wchar_t json[320];
+    str_printf(json, SP_COUNTOF(json),
+               L"{\"type\":\"%hs\",\"key\":\"%hs\",\"code\":\"%hs\",\"windowsVirtualKeyCode\":%d,\"nativeVirtualKeyCode\":%d,"
+               L"\"autoRepeat\":%hs%hs%hs%hs}",
+               down ? (text ? "keyDown" : "rawKeyDown") : "keyUp", key, code, in->key, in->key,
+               in->repeat ? "true" : "false", down && text ? ",\"text\":\"" : "", down && text ? text : "", down && text ? "\"" : "");
+    ICoreWebView2_CallDevToolsProtocolMethod(r->wv, L"Input.dispatchKeyEvent", json,
+        (ICoreWebView2CallDevToolsProtocolMethodCompletedHandler *)&g_noopCdp);
+}
+
 static void hr_input(Renderer *base, const RendererInput *in)
 {
     HtmlRenderer *r = (HtmlRenderer *)base;
     if (!r->wv || r->closed || !r->readyPosted || r->state != RS_ACTIVE) return;
+    if (in->kind == RIN_KEYDOWN || in->kind == RIN_KEYUP) {
+        send_key(r, in);
+        return;
+    }
     double x = (in->x - r->view.left) / r->scale, y = (in->y - r->view.top) / r->scale, dy = 0.0;
     if (in->kind == RIN_MOVE) {
         send_move(r, x, y, in->buttons);

@@ -82,6 +82,10 @@ static struct {
     HANDLE        shellProcess, shellWait;
     Slot          *mouseSlot;
     int            mouseButtons;
+    int            keysOn;                  /* the keyboard is registered for raw input (a game is showing) */
+    Slot          *keySlot;                 /* the game that last got a click: keys go there */
+    Slot          *keyHeldSlot;             /* where the held keys went down */
+    unsigned       keysHeld;                /* bit per forwarded key (key_bit) */
     MonitorInfo    mons[SP_MAX_MONITORS];   /* connected displays (a span slot covers them all) */
     int            monCount;
     int            screensaver;             /* ScreenPlus.scr is running: everything is hidden */
@@ -98,6 +102,7 @@ static struct {
 } E;
 
 static void apply_states(void);
+static void keys_sync(void);
 static void update_occlusion(void);
 static void status_dirty(void);
 static RenderState desired_state(const Slot *s, int *keepFrame);
@@ -695,6 +700,7 @@ static void apply_states(void)
      * track data. A display that just became active (first frame after start, uncovered, resumed)
      * may want it while another display's wallpaper doesn't: look again. */
     if (activated) SetTimer(E.ctl, T_WALLPAPER_DATA, 1, NULL);
+    keys_sync();
     if (activated && E.cfg.s.stillWallpaper) SetTimer(E.ctl, T_STILLS, 3000, NULL);   /* a page grabs once it draws */
     retry_schedule();
 }
@@ -869,7 +875,7 @@ static void handle_raw_mouse(HRAWINPUT raw)
     if (GetRawInputData(raw, RID_INPUT, NULL, &bytes, sizeof(RAWINPUTHEADER)) != 0 || bytes > sizeof(RAWINPUT)) return;
     RAWINPUT ri;
     if (GetRawInputData(raw, RID_INPUT, &ri, &bytes, sizeof(RAWINPUTHEADER)) != bytes || ri.header.dwType != RIM_TYPEMOUSE) return;
-    if (!E.cfg.s.htmlMouse || !cursor_is_desktop()) {
+    if (!cursor_is_desktop()) {
         if (E.mouseSlot) { dispatch_mouse(E.mouseSlot, RIN_LEAVE, 0, 0); E.mouseSlot = NULL; }
         /* Keep the held buttons true off the desktop too: a release over a window or the taskbar would otherwise leave
          * the button "down" in every later message. */
@@ -883,6 +889,8 @@ static void handle_raw_mouse(HRAWINPUT raw)
         return;
     }
     Slot *s = slot_at_cursor();
+    if (s && !E.cfg.s.htmlMouse && !(s->wp.flags & WPFLAG_GAME)) s = NULL;   /* games take the mouse regardless */
+    if (s && (s->wp.flags & WPFLAG_GAME) && (ri.data.mouse.usButtonFlags & RI_MOUSE_LEFT_BUTTON_DOWN)) E.keySlot = s;
     if (s != E.mouseSlot) {
         if (E.mouseSlot) dispatch_mouse(E.mouseSlot, RIN_LEAVE, 0, 0);
         E.mouseSlot = s;
@@ -903,6 +911,118 @@ static void handle_raw_mouse(HRAWINPUT raw)
     if (f & RI_MOUSE_LEFT_BUTTON_UP) E.mouseButtons &= ~1;
     if (f & RI_MOUSE_RIGHT_BUTTON_UP) E.mouseButtons &= ~2;
     if (f & RI_MOUSE_MIDDLE_BUTTON_UP) E.mouseButtons &= ~4;
+}
+
+/* Games (WPFLAG_GAME) get Space, Enter and the arrow keys while the desktop itself has the keyboard (the user
+ * clicked it): never other keys, never while any other window is in front. The keyboard is registered for raw input
+ * only while a game is showing (keys_sync). Keys go to the game under the pointer, else the one last clicked, else
+ * the first one showing; held keys are let go when the desktop loses the keyboard. */
+static const WORD k_gameKeys[] = { VK_SPACE, VK_RETURN, VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN };
+
+static int key_bit(WORD vk)
+{
+    for (int i = 0; i < (int)SP_COUNTOF(k_gameKeys); i++)
+        if (k_gameKeys[i] == vk) return i;
+    return -1;
+}
+
+static BOOL slot_is_game(const Slot *s)
+{
+    return s && s->used && s->r && s->state == RS_ACTIVE && (s->wp.flags & WPFLAG_GAME) && s->r->vt->input;
+}
+
+static BOOL desktop_has_keyboard(void)
+{
+    HWND f = GetForegroundWindow();
+    HWND root = f ? GetAncestor(f, GA_ROOT) : NULL;
+    wchar_t cls[32] = L"";
+    if (root) GetClassNameW(root, cls, SP_COUNTOF(cls));
+    return str_ieq(cls, L"Progman") || str_ieq(cls, L"WorkerW");
+}
+
+static void send_key(Slot *s, int kind, WORD vk, int repeat)
+{
+    RendererInput in = { kind, 0, 0, 0, 0, 0, vk, repeat };
+    s->r->vt->input(s->r, &in);
+}
+
+static void keys_release(void)
+{
+    if (E.keysHeld && slot_is_game(E.keyHeldSlot))
+        for (int i = 0; i < (int)SP_COUNTOF(k_gameKeys); i++)
+            if (E.keysHeld & (1u << i)) send_key(E.keyHeldSlot, RIN_KEYUP, k_gameKeys[i], 0);
+    E.keysHeld = 0;
+    E.keyHeldSlot = NULL;
+}
+
+static Slot *key_target(void)
+{
+    Slot *s = slot_at_cursor();
+    if (slot_is_game(s)) return s;
+    if (slot_is_game(E.keySlot)) return E.keySlot;
+    for (int i = 0; i < SP_MAX_MONITORS; i++)
+        if (slot_is_game(&E.slots[i])) return &E.slots[i];
+    return NULL;
+}
+
+static void handle_raw_key(const RAWKEYBOARD *k)
+{
+    int bit = key_bit(k->VKey);
+    if (bit < 0) return;
+    BOOL up = (k->Flags & RI_KEY_BREAK) != 0;
+    if (!desktop_has_keyboard()) {
+        keys_release();
+        return;
+    }
+    Slot *s = E.keysHeld ? E.keyHeldSlot : key_target();
+    if (!slot_is_game(s)) {
+        E.keysHeld = 0;
+        E.keyHeldSlot = NULL;
+        if (up || !(s = key_target())) return;
+    }
+    unsigned m = 1u << bit;
+    if (up) {
+        if (!(E.keysHeld & m)) return;
+        E.keysHeld &= ~m;
+        send_key(s, RIN_KEYUP, k->VKey, 0);
+        if (!E.keysHeld) E.keyHeldSlot = NULL;
+        return;
+    }
+    int repeat = (E.keysHeld & m) != 0;
+    E.keysHeld |= m;
+    E.keyHeldSlot = s;
+    send_key(s, RIN_KEYDOWN, k->VKey, repeat);
+}
+
+static void handle_raw_input(HRAWINPUT raw)
+{
+    RAWINPUTHEADER h;
+    UINT bytes = sizeof h;
+    if (GetRawInputData(raw, RID_HEADER, &h, &bytes, sizeof(RAWINPUTHEADER)) == (UINT)-1) return;
+    if (h.dwType == RIM_TYPEMOUSE) {
+        handle_raw_mouse(raw);
+        return;
+    }
+    if (h.dwType != RIM_TYPEKEYBOARD) return;
+    RAWINPUT ri;
+    bytes = sizeof ri;
+    if (GetRawInputData(raw, RID_INPUT, &ri, &bytes, sizeof(RAWINPUTHEADER)) == (UINT)-1) return;
+    handle_raw_key(&ri.data.keyboard);
+}
+
+/* The keyboard is registered only while a game shows: no other wallpaper ever sees a key. */
+static void keys_sync(void)
+{
+    int want = 0;
+    for (int i = 0; i < SP_MAX_MONITORS; i++) want |= slot_is_game(&E.slots[i]);
+    if (!want) keys_release();
+    if (want == E.keysOn || !E.ctl) return;
+    RAWINPUTDEVICE kb = { 0x01, 0x06, want ? RIDEV_INPUTSINK : RIDEV_REMOVE, want ? E.ctl : NULL };
+    if (RegisterRawInputDevices(&kb, 1, sizeof kb)) {
+        E.keysOn = want;
+        LOGI(L"game keys %ls", want ? L"on" : L"off");
+    } else LOGW(L"could not %ls the keyboard for games (err %lu)", want ? L"register" : L"release", GetLastError());
+    if (!want) E.keySlot = NULL;
 }
 
 static void wallpaper_data_tick(void)
@@ -956,6 +1076,7 @@ static void CALLBACK win_event(HWINEVENTHOOK hook, DWORD ev, HWND hwnd, LONG idO
         if (idObject != OBJID_WINDOW || idChild != CHILDID_SELF || !hwnd) return;
         if (GetAncestor(hwnd, GA_ROOT) != hwnd) return;
     }
+    if (ev == EVENT_SYSTEM_FOREGROUND && E.keysHeld && !desktop_has_keyboard()) keys_release();
     SetTimer(E.ctl, T_OCCLUSION, 150, NULL);   /* re-armed on every event: natural debounce */
 }
 
@@ -1246,7 +1367,7 @@ static LRESULT CALLBACK control_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     }
     switch (msg) {
     case WM_INPUT:
-        handle_raw_mouse((HRAWINPUT)lp);
+        handle_raw_input((HRAWINPUT)lp);
         return 0;
     case WM_COPYDATA: {
         const COPYDATASTRUCT *cds = (const COPYDATASTRUCT *)lp;
