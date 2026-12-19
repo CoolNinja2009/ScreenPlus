@@ -23,6 +23,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000}
  * its blur at the Gaussians' spacing, by a weight the file gives each Gaussian: nothing for what the picture doesn't show
  * there, or the sky beside a leaf would carry the leaf's outline away with it. Measured on real output at 2560x1440, a
  * picture up to 1920 px needs none (its error is lowest without), a 3738 px one about 70%; Detail moves that up or down.
+ * Full-res colour goes further: what the picture shows takes its colour from the picture itself, at full resolution,
+ * by a weight of its own (only "not behind a nearer surface"), so a 4K or 8K picture keeps all of it; only what the
+ * picture hides keeps SHARP's own colour.
  * If WebGL2 or the file fails, the plain picture stays. */
 (function () {
   var cv = document.getElementById('c'), bg = document.getElementById('bg');
@@ -30,18 +33,19 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000}
    * through the gap in the colours around it; a black background would show as black edges */
   var gl = cv.getContext('webgl2', { antialias: false, alpha: true, premultipliedAlpha: true, depth: false, stencil: false, powerPreference: 'high-performance' });
   if (!gl) return;
-  var P = { strength: 40, autoMove: false, autoSpeed: 100, quality: 100, detail: 100, fps: 60 };
+  var P = { strength: 40, autoMove: false, autoSpeed: 100, quality: 100, detail: 100, fullRes: true, fps: 60 };
   window.livelyPropertyListener = function (n, v) {
     if (!(n in P)) return;
     P[n] = v;
     if (n === 'autoMove' && !v) tx = ty = 0;
     if (n === 'quality') { moveScale = 1; if (ready) { size(1); draw(); } }
     if (n === 'detail') gl.uniform1f(U.D, detailAmount());
+    if (n === 'fullRes' && pic) gl.uniform1f(U.X, v ? 1 : 0);
     kick();
   };
 
   var VS = '#version 300 es\nprecision highp float;precision highp int;precision highp usampler2D;\n' +
-    'uniform usampler2D T;uniform vec2 F,V,E,K,N;uniform float Z;out vec2 u,w;flat out vec4 c;flat out float dw;\n' +
+    'uniform usampler2D T;uniform vec2 F,V,E,K,N;uniform float Z,Q;out vec2 u,w;flat out vec4 c;flat out vec2 dw;\n' +
     'void main(){\n' +
     ' gl_Position=vec4(2.,2.,2.,1.);\n' +                         // dropped: outside the clip space
     ' int i=gl_InstanceID*2;ivec2 t=ivec2(i&2047,i>>11);\n' +
@@ -69,14 +73,14 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000}
     ' vec2 g=vec2(float((gl_VertexID&1)*2-1),float((gl_VertexID>>1)*2-1));\n' +
     ' vec2 o=(g.x*w1*e+g.y*w2*vec2(-e.y,e.x))*2./V;\n' +
     ' u=g*R;\n' +
-    ' dw=float(b.w&255u)/255.;\n' +
+    ' dw=vec2(float(b.w&255u),mix(float(b.w&255u),float((b.w>>8u)&255u),Q))/255.;\n' +
     ' w=.5+.5*(p.xy/p.z/N+o*K);\n' +                             // where this sat in the picture
     ' c=vec4(float(a.w&255u),float((a.w>>8u)&255u),float((a.w>>16u)&255u),255.*al)/255.;\n' +
     ' gl_Position=vec4(n.x+o.x,-(n.y+o.y),0.,1.);}';
-  var FS = '#version 300 es\nprecision highp float;uniform sampler2D I;uniform float D,L;in vec2 u,w;flat in vec4 c;flat in float dw;out vec4 o;\n' +
+  var FS = '#version 300 es\nprecision highp float;uniform sampler2D I;uniform float D,L,X;in vec2 u,w;flat in vec4 c;flat in vec2 dw;out vec4 o;\n' +
     'void main(){float a=c.a*exp(-.5*dot(u,u));\n' +
-    ' vec3 h=texture(I,w).rgb-textureLod(I,w,L).rgb;\n' +
-    ' o=vec4(clamp(c.rgb+D*dw*h,0.,1.)*a,a);}';
+    ' vec3 t=texture(I,w).rgb,h=t-textureLod(I,w,L).rgb;\n' +
+    ' o=vec4(mix(clamp(c.rgb+D*dw.x*h,0.,1.),t,X*dw.y)*a,a);}';
   function shader(t, s) { var o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; }
   var pr = gl.createProgram();
   gl.attachShader(pr, shader(gl.VERTEX_SHADER, VS));
@@ -85,17 +89,18 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000}
   if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return;
   gl.useProgram(pr);
   var U = {};
-  ['T', 'F', 'V', 'E', 'Z', 'K', 'N', 'I', 'D', 'L'].forEach(function (n) { U[n] = gl.getUniformLocation(pr, n); });
+  ['T', 'F', 'V', 'E', 'Z', 'K', 'N', 'I', 'D', 'L', 'X', 'Q'].forEach(function (n) { U[n] = gl.getUniformLocation(pr, n); });
   gl.uniform1i(U.T, 0);
   gl.uniform1i(U.I, 1);
   gl.uniform1f(U.D, 0);
+  gl.uniform1f(U.X, 0);
   gl.bindVertexArray(gl.createVertexArray());
   gl.disable(gl.DEPTH_TEST);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   gl.clearColor(0, 0, 0, 0);
 
-  var drawn = 0;
+  var drawn = 0, pic = 0;
   var ready = 0, run = 0, last = 0, ph = 0, mx = 0, my = 0, tx = 0, ty = 0;
   var count = 0, iw = 1, ih = 1, tanX = 1, tanY = 1, focus = 1, moveScale = 1, slow = 16, autoDetail = 0, near = 0;
   function detailAmount() { return Math.max(0, autoDetail + (P.detail - 100) / 200); }
@@ -181,7 +186,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000}
   var load = new Promise(function (ok) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = function () { ok(null); }; i.src = '__IMG__'; });
   Promise.all([fetch('__DEPTH__').then(function (r) { return r.arrayBuffer(); }), load]).then(function (got) {
     var ab = got[0], dv = new DataView(ab);
-    if (ab.byteLength < 32 || dv.getUint32(0, true) !== 0x53475053) return;      /* "SPGS" */
+    var magic = ab.byteLength < 32 ? 0 : dv.getUint32(0, true);
+    if (magic !== 0x53475053 && magic !== 0x32475053) return;                   /* "SPGS", "SPG2" */
+    gl.uniform1f(U.Q, magic === 0x32475053 ? 1 : 0);                         /* SPGS: no colour weights yet */
     count = dv.getUint32(4, true);
     tanX = dv.getFloat32(8, true);
     tanY = dv.getFloat32(12, true);
@@ -211,6 +218,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000}
       autoDetail = Math.min(0.75, Math.max(0, 0.75 * (lod - 1.32)));
       gl.uniform1f(U.L, lod);
       gl.uniform1f(U.D, detailAmount());
+      gl.uniform1f(U.X, P.fullRes ? 1 : 0);
+      pic = 1;
     }
     if (gl.getError()) return;           /* e.g. out of GPU memory: keep the plain picture */
     ready = 1;

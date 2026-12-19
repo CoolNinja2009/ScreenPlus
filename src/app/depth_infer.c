@@ -1109,15 +1109,22 @@ done:
  * All the renderer's preparation happens here, once, so the page does none of it: faint Gaussians are dropped,
  * covariances are built, colours go from linear to sRGB, and the file is sorted far to near. The wallpaper's camera only
  * moves a little around the picture's own viewpoint, where that order stays right, so the page never sorts at all.
- * File: 32-byte header ("SPGS", count, tan x, tan y, focus z, width, height, near z), then 32 bytes each: position (3
- * floats), RGBA8, covariance xx xy xz yy yz zz as halves scaled by SHARP_COV / z^2, detail weight. Zero-padded to whole
- * rows of 1024 (a 2048-wide RGBA32UI texture), so the page uploads the file as it is. Focus and near are ml-sharp's: the
- * depth 10% and 0.1% of the way from the camera. A file from before this has near 0 and weights 0.
+ * File: 32-byte header ("SPG2", count, tan x, tan y, focus z, width, height, near z), then 32 bytes each: position (3
+ * floats), RGBA8, covariance xx xy xz yy yz zz as halves scaled by SHARP_COV / z^2, detail weight | colour weight << 8.
+ * Zero-padded to whole rows of 1024 (a 2048-wide RGBA32UI texture), so the page uploads the file as it is. Focus and
+ * near are ml-sharp's: the
+ * depth 10% and 0.1% of the way from the camera. A file from before this has near 0 and weights 0; one marked "SPGS"
+ * has no colour weights.
  *
  * The page adds the picture's fine detail to each Gaussian (splat.html). That is only right for what the picture shows
  * at that spot: a Gaussian of the sky next to a leaf would take the leaf's edge with it and leave its outline in the air
  * when the leaf moves away. So the weight is how visible it is in the picture's own view, and nothing for anything
  * clearly behind a nearer surface within SHARP_REACH cells, the reach of the page's blur.
+ * Full-res colour (the page takes the whole colour from the picture) has a weight of its own. How visible it is would
+ * leave out most Gaussians (a surface's neighbours overlap, the back layer sits under the front one), and at rest the
+ * blending already hides what the picture hides. So it is only "not behind a nearer surface" within SHARP_REACH_COLOUR
+ * cells, each cell's front being its nearest opaque centre. About 80% then take the picture's colour: on a 5760 px
+ * picture at 2560x1440 the still frame's error fell from 16 to 5 and it keeps 90% of the picture's edges (was 68%).
  */
 #define SHARP_SIZE   1536
 #define SHARP_COV    1e4f       /* keeps sigma/z of 1e-4 .. 0.5 inside a half's normal range */
@@ -1125,6 +1132,7 @@ done:
 #define SHARP_FOCAL  30.0       /* mm on a 35 mm frame: ml-sharp's default */
 #define SHARP_GRID   768        /* cells across the picture: one per Gaussian of a layer */
 #define SHARP_REACH  4
+#define SHARP_REACH_COLOUR 1
 
 typedef struct SharpKey { float z; uint32_t i; } SharpKey;
 
@@ -1153,18 +1161,50 @@ static uint8_t srgb_byte(float c)
     return (uint8_t)(c * 255.0f + 0.5f);
 }
 
-/* The detail weights, in key order (far to near): see above. NULL: no memory. */
+/* The nearest opaque centre within reach of each cell, 1e30 where there is none: sharp_weights' "front". */
+static void sharp_nearby(const float *front, float *rows, float *nearby, int reach)
+{
+    const int G = SHARP_GRID;
+    for (int y = 0; y < G; y++) {
+        for (int x = 0; x < G; x++) {
+            float m = 1e30f;
+            for (int d = SP_MAX(x - reach, 0); d <= SP_MIN(x + reach, G - 1); d++) {
+                float v = front[(size_t)y * G + d];
+                if (v > 0.0f && v < m) m = v;
+            }
+            rows[(size_t)y * G + x] = m;
+        }
+    }
+    for (int y = 0; y < G; y++) {
+        for (int x = 0; x < G; x++) {
+            float m = 1e30f;
+            for (int d = SP_MAX(y - reach, 0); d <= SP_MIN(y + reach, G - 1); d++) m = SP_MIN(m, rows[(size_t)d * G + x]);
+            nearby[(size_t)y * G + x] = m;
+        }
+    }
+}
+
+/* 1 in front, 0 clearly behind the nearest surface m (3..10% of the depth). */
+static float sharp_ahead(float z, float m)
+{
+    float t = (z - m) / m;
+    t = t <= 0.03f ? 0.0f : t >= 0.1f ? 1.0f : (t - 0.03f) / 0.07f;
+    return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+
+/* The weights, in key order (far to near): detail at [k], colour at [kept + k]. See above. NULL: no memory. */
 static uint8_t *sharp_weights(const float *mean, const float *sv, const float *op, const SharpKey *key, size_t kept,
                               float sx, float sy, float tanX, float tanY)
 {
     const int G = SHARP_GRID;
     const size_t cells = (size_t)G * G;
-    uint8_t *wt = (uint8_t *)calloc(kept, 1);
+    uint8_t *wt = (uint8_t *)calloc(kept, 2);
     float *see = (float *)malloc(cells * sizeof(float)), *front = (float *)calloc(cells, sizeof(float));
+    float *opaque = (float *)calloc(cells, sizeof(float));
     float *rows = (float *)malloc(cells * sizeof(float)), *nearby = (float *)malloc(cells * sizeof(float));
     int *at = (int *)malloc(kept * sizeof(int));
     uint8_t *ok = NULL;
-    if (!wt || !see || !front || !rows || !nearby || !at) goto done;
+    if (!wt || !see || !front || !opaque || !rows || !nearby || !at) goto done;
     for (size_t c = 0; c < cells; c++) see[c] = 1.0f;
     for (size_t k = kept; k-- > 0;) {              /* near to far, as the picture's own view stacks them */
         size_t i = key[k].i;
@@ -1174,6 +1214,7 @@ static uint8_t *sharp_weights(const float *mean, const float *sv, const float *o
         if (cx < 0 || cy < 0 || cx >= G || cy >= G) continue;
         at[k] = cy * G + cx;
         wt[k] = (uint8_t)(see[at[k]] * 255.0f + 0.5f);
+        if (a >= 0.5f && opaque[at[k]] == 0.0f) opaque[at[k]] = z;
         const float *s = sv + i * 3;
         float sig = SP_MAX(s[0], SP_MAX(s[1], s[2])) * SP_MAX(sx / tanX, sy / tanY) / z * G * 0.5f;
         int r = SP_MIN((int)(sig * 2.0f), 8);
@@ -1187,35 +1228,19 @@ static uint8_t *sharp_weights(const float *mean, const float *sv, const float *o
             }
         }
     }
-    for (int y = 0; y < G; y++) {                  /* the nearest surface around each cell */
-        for (int x = 0; x < G; x++) {
-            float m = 1e30f;
-            for (int d = SP_MAX(x - SHARP_REACH, 0); d <= SP_MIN(x + SHARP_REACH, G - 1); d++) {
-                float v = front[(size_t)y * G + d];
-                if (v > 0.0f && v < m) m = v;
-            }
-            rows[(size_t)y * G + x] = m;
-        }
-    }
-    for (int y = 0; y < G; y++) {
-        for (int x = 0; x < G; x++) {
-            float m = 1e30f;
-            for (int d = SP_MAX(y - SHARP_REACH, 0); d <= SP_MIN(y + SHARP_REACH, G - 1); d++) m = SP_MIN(m, rows[(size_t)d * G + x]);
-            nearby[(size_t)y * G + x] = m;
-        }
-    }
-    for (size_t k = 0; k < kept; k++) {
-        if (at[k] < 0) continue;
-        float m = nearby[at[k]], t = (key[k].z - m) / m;      /* how far behind it, as a share of the depth */
-        t = t <= 0.03f ? 0.0f : t >= 0.1f ? 1.0f : (t - 0.03f) / 0.07f;
-        wt[k] = (uint8_t)(wt[k] * (1.0f - t * t * (3.0f - 2.0f * t)));
-    }
+    sharp_nearby(front, rows, nearby, SHARP_REACH);
+    for (size_t k = 0; k < kept; k++)
+        if (at[k] >= 0) wt[k] = (uint8_t)(wt[k] * sharp_ahead(key[k].z, nearby[at[k]]));
+    sharp_nearby(opaque, rows, nearby, SHARP_REACH_COLOUR);
+    for (size_t k = 0; k < kept; k++)
+        wt[kept + k] = at[k] < 0 ? 0 : (uint8_t)(sharp_ahead(key[k].z, nearby[at[k]]) * 255.0f + 0.5f);
     ok = wt;
 done:
     if (!ok) free(wt);
     free(at);
     free(nearby);
     free(rows);
+    free(opaque);
     free(front);
     free(see);
     return ok;
@@ -1261,7 +1286,7 @@ static BOOL sharp_write(const float *mean, const float *sv, const float *quat, c
     size_t padded = (kept + 1023) / 1024 * 1024;
     if (!(rec = (uint32_t *)calloc(padded * 8 + 8, sizeof(uint32_t)))) goto done;
     float focus = key[kept - 1 - kept / 10].z, nearZ = key[kept - 1 - kept / 1000].z;
-    memcpy(&rec[0], "SPGS", 4);
+    memcpy(&rec[0], "SPG2", 4);
     rec[1] = (uint32_t)kept;
     memcpy(&rec[2], &tanX, 4);
     memcpy(&rec[3], &tanY, 4);
@@ -1291,7 +1316,7 @@ static BOOL sharp_write(const float *mean, const float *sv, const float *quat, c
         o[3] = (uint32_t)srgb_byte(c[0]) | (uint32_t)srgb_byte(c[1]) << 8 | (uint32_t)srgb_byte(c[2]) << 16 |
                (uint32_t)(uint8_t)(SP_MIN(op[i], 1.0f) * 255.0f + 0.5f) << 24;
         for (int e = 0; e < 3; e++) o[4 + e] = (uint32_t)half_of(cov[e * 2]) | (uint32_t)half_of(cov[e * 2 + 1]) << 16;
-        o[7] = wt[k];
+        o[7] = wt[k] | (uint32_t)wt[kept + k] << 8;
         o += 8;
     }
     HANDLE f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);

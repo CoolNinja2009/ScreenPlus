@@ -389,6 +389,10 @@ Renderer details:
   SHARP's 1536 limit softens big pictures (edge energy 0.38 of a 3738 px original), so fragments add the picture's own
   high frequencies at the Gaussian's rest position; `autoDetail` from picture size was fitted on real outputs (none up to
   1920 px). Only by `sharp_weights` (the record's last word): without it the sky beside a leaf carries the leaf's outline when it moves.
+  Full-res colour (prop `fullRes`, on by default) goes further: the fragment takes the picture's whole colour by a second
+  weight (byte 2 of that word, "SPG2" files; only "not behind a nearer surface" within 1 cell, since the visibility the
+  detail weight uses leaves out ~90% of Gaussians). 5760 px at 2560x1440: still-frame error 16 → 5. "SPGS" files fall back
+  to the detail weight and `splat_old` makes them again on the next job.
   GPU: a frame is ~4 ms on an RTX 5070 at 2560x1440, two thirds of it pixels, so Frame rate (default 60) sets the cost;
   none at rest. Don't prune "hidden" Gaussians: neighbours on a surface overlap, so it punches holes, and doing it safely
   saved 0-2%.

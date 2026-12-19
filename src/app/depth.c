@@ -145,6 +145,7 @@ static const char k_splatProps[] =
     "\"autoSpeed\":{\"type\":\"slider\",\"text\":\"Auto move speed\",\"min\":10,\"max\":300,\"step\":10,\"value\":100},"
     "\"quality\":{\"type\":\"slider\",\"text\":\"Quality\",\"min\":50,\"max\":100,\"step\":5,\"value\":100},"
     "\"detail\":{\"type\":\"slider\",\"text\":\"Detail\",\"min\":0,\"max\":200,\"step\":10,\"value\":100},"
+    "\"fullRes\":{\"type\":\"checkbox\",\"text\":\"Full-res colour\",\"value\":true},"
     "\"fps\":{\"type\":\"slider\",\"text\":\"Frame rate\",\"min\":30,\"max\":120,\"step\":10,\"value\":60}}";
 
 typedef struct DepthJob {
@@ -1222,7 +1223,7 @@ static BOOL depth_current(const wchar_t *source, const wchar_t *depthFile)
            CompareFileTime(&d.ftLastWriteTime, &s.ftLastWriteTime) >= 0;
 }
 
-/* A SHARP file written before it had detail weights: made again the next time it is asked for. */
+/* A SHARP file written before it had detail or colour weights: made again the next time it is asked for. */
 static BOOL splat_old(const wchar_t *path)
 {
     uint32_t head[8] = { 0 };
@@ -1231,7 +1232,7 @@ static BOOL splat_old(const wchar_t *path)
     if (f == INVALID_HANDLE_VALUE) return FALSE;
     BOOL ok = ReadFile(f, head, sizeof head, &n, NULL) && n == sizeof head;
     CloseHandle(f);
-    return ok && head[7] == 0;
+    return ok && (head[7] == 0 || memcmp(head, "SPG2", 4) != 0);
 }
 
 /* The page from the template (RCDATA): 1 written, 0 already the same (onlyIfChanged), -1 not written, -2 no template. */
