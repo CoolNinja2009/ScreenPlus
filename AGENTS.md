@@ -236,8 +236,13 @@ Renderer details:
   Images are already WIC-cubic at display size, so only Off/Sharp: `gfx_present(..., sharpen)` 1:1. Depth pages
   (not SHARP splats): `wpapi_properties_js` adds property `upscale` for `WPFLAG_DEPTH`, `depth.html`'s `pic()` does
   both. Hyprland: mpv `scale=ewa_lanczos`/`ewa_lanczossharp` + `cache/sharpen.glsl` (written by engine_gtk.c; a
-  `//!WHEN` needs `NATIVE_CROPPED`, `MAIN` silently disables the hook). The Hyprland look is `cache/look.glsl` (apply_grade,
-  values as `glsl-shader-opts`, so recordings need no recompile), not mpv's equalizer. Plasma: `picture.frag` does Smooth and
+  `//!WHEN` needs `NATIVE_CROPPED`, `MAIN` silently disables the hook). The Hyprland look is `cache/look-<hash>.glsl` (apply_grade,
+  values baked in as `#define`s: libmpv's render API runs mpv's old `gpu` renderer, which rejects a file with `//!PARAM`;
+  mpv reads a path once, hence one file per look), not mpv's equalizer. mpv's `video-scale-*`/`video-pan-*` do nothing
+  with `keepaspect=no`. Test Hyprland/X11 nested inside KDE: `Hyprland -c x.lua` (0.57+ takes Lua) with a short
+  `XDG_RUNTIME_DIR` (the IPC socket path has a length limit), the service with `HYPRLAND_INSTANCE_SIGNATURE`, and
+  `grim` for shots; for X11 use its Xwayland `DISPLAY` and unset `KDE_FULL_SESSION`, or the service pushes to the
+  real Plasma. Plasma: `picture.frag` does Smooth and
   Sharp as video.hlsl does. Real-ESRGAN (`UPSCALE_REALESRGAN`, `upscale_choose` for the window and CLI): videos are made ahead
   into `depth\upscale-cache\<id>-<hash>.mkv` (`--upscale-video`, MPEG-4, so the Linux FFmpeg build has its encoder and the
   Matroska muxer); on Linux pictures too (`--upscale-image <pic> <out.png> <w> <h>`, a quarter of the size covering the

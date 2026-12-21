@@ -44,7 +44,8 @@ typedef struct Slot {
     JVal               *sent;           /* the property values the page has */
     char               *uri;            /* mpv: loaded once its render context exists */
     char                defScale[32];   /* mpv's own scaler, for Upscaling Off */
-    int                 lookOn, sharpOn; /* which of the user shaders (cache/look.glsl, sharpen.glsl) mpv runs */
+    int                 lookOn, sharpOn; /* which of the user shaders (cache/look-*.glsl, sharpen.glsl) mpv runs */
+    char                lookPath[SP_MAX_PATH * 3];
     Rec                 rec[REC_SECTIONS];   /* Customise recordings playing here */
     WallpaperAdjust     recBase;
     JVal               *recProps;
@@ -150,36 +151,28 @@ static gboolean gl_render(GtkGLArea *area, GdkGLContext *ctx, gpointer data)
 }
 
 /* The look as video.hlsl's apply_grade does it (brightness, contrast, gamma, saturation, hue, tint), so it matches
- * Windows and Plasma; mpv's own equalizer has no tint and other curves. Values are shader options, so a change (or a
- * recording at 30 Hz) needs no recompile. */
+ * Windows and Plasma; mpv's own equalizer has no tint and other curves. The libmpv render API runs mpv's older "gpu"
+ * renderer, which has no //!PARAM shader options (it refuses the whole file), so mpv_look writes the values in as
+ * #defines; see look_file. */
 static const char k_lookShader[] =
-    "//!PARAM sp_bright\n//!TYPE float\n0.0\n"
-    "//!PARAM sp_contrast\n//!TYPE float\n1.0\n"
-    "//!PARAM sp_gamma\n//!TYPE float\n1.0\n"
-    "//!PARAM sp_sat\n//!TYPE float\n1.0\n"
-    "//!PARAM sp_hue\n//!TYPE float\n0.0\n"
-    "//!PARAM sp_tint_r\n//!TYPE float\n0.0\n"
-    "//!PARAM sp_tint_g\n//!TYPE float\n0.0\n"
-    "//!PARAM sp_tint_b\n//!TYPE float\n0.0\n"
-    "//!PARAM sp_lift\n//!TYPE float\n0.0\n"
-    "\n"
     "//!HOOK MAIN\n"
     "//!BIND HOOKED\n"
     "//!DESC Screen+ look\n"
+    "%s"
     "vec4 hook() {\n"
     "    vec4 c4 = HOOKED_tex(HOOKED_pos);\n"
-    "    vec3 c = c4.rgb + sp_bright;\n"
-    "    c = (c - 0.5) * sp_contrast + 0.5;\n"
-    "    c = pow(clamp(c, 0.0, 1.0), vec3(sp_gamma));\n"
+    "    vec3 c = c4.rgb + SP_BRIGHT;\n"
+    "    c = (c - 0.5) * SP_CONTRAST + 0.5;\n"
+    "    c = pow(clamp(c, 0.0, 1.0), vec3(SP_GAMMA));\n"
     "    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
-    "    c = luma + (c - luma) * sp_sat;\n"
-    "    if (abs(sp_hue) > 0.001) {\n"
+    "    c = luma + (c - luma) * SP_SAT;\n"
+    "    if (abs(SP_HUE) > 0.001) {\n"
     "        float y = dot(c, vec3(0.299, 0.587, 0.114)), i = dot(c, vec3(0.595716, -0.274453, -0.321263));\n"
-    "        float q = dot(c, vec3(0.211456, -0.522591, 0.311135)), cs = cos(sp_hue), sn = sin(sp_hue);\n"
+    "        float q = dot(c, vec3(0.211456, -0.522591, 0.311135)), cs = cos(SP_HUE), sn = sin(SP_HUE);\n"
     "        float ri = i * cs - q * sn, rq = i * sn + q * cs;\n"
     "        c = vec3(y + 0.956296 * ri + 0.621024 * rq, y - 0.272122 * ri - 0.647381 * rq, y - 1.106989 * ri + 1.704615 * rq);\n"
     "    }\n"
-    "    c = mix(c, max(c, vec3(sp_tint_r, sp_tint_g, sp_tint_b)), sp_lift);\n"
+    "    c = mix(c, max(c, SP_TINT), SP_LIFT);\n"
     "    return vec4(clamp(c, 0.0, 1.0), c4.a);\n"
     "}\n";
 
@@ -222,29 +215,69 @@ static const char *shader_file(const wchar_t *name, const char *text, char *path
 /* The user shaders this slot needs: the look while it changes anything, the deblur for Sharp. */
 static void mpv_shaders(Slot *s)
 {
-    static char look[1024], sharp[1024];
-    char list[2100] = "";
-    if (s->lookOn && shader_file(L"look.glsl", k_lookShader, look, sizeof look)[0]) snprintf(list, sizeof list, "%s", look);
+    static char sharp[1024];
+    char list[SP_MAX_PATH * 3 + 1100] = "";
+    if (s->lookOn && s->lookPath[0]) snprintf(list, sizeof list, "%s", s->lookPath);
     if (s->sharpOn && shader_file(L"sharpen.glsl", k_casShader, sharp, sizeof sharp)[0])
         snprintf(list + strlen(list), sizeof list - strlen(list), "%s%s", list[0] ? ":" : "", sharp);
     mpv_set_property_string(s->mpv, "glsl-shaders", list);
 }
 
+/* cache/look-<hash>.glsl for these values. mpv reads a shader file once per path, so each look gets its own name;
+ * values are rounded (a recording at 30 Hz loops through a bounded set), and the engine clears them on start. */
+static int look_file(const char *defines, char *path, size_t cap)
+{
+    char text[3000];
+    snprintf(text, sizeof text, k_lookShader, defines);
+    uint32_t h = 2166136261u;                       /* FNV-1a */
+    for (const char *c = text; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
+    wchar_t name[40], p[SP_MAX_PATH];
+    str_printf(name, SP_COUNTOF(name), L"look-%08x.glsl", h);
+    path_join(p, SP_COUNTOF(p), paths_cache(), name);
+    char *u = utf8_from_wide(p, NULL);
+    int ok = 0;
+    if (u) {
+        struct stat st;
+        ok = stat(u, &st) == 0 || g_file_set_contents(u, text, -1, NULL);
+        if (ok) snprintf(path, cap, "%s", u);
+    }
+    free(u);
+    return ok;
+}
+
+static void look_files_clear(void)
+{
+    char *dir = utf8_from_wide(paths_cache(), NULL);
+    GDir *d = dir ? g_dir_open(dir, 0, NULL) : NULL;
+    for (const char *n; d && (n = g_dir_read_name(d)); )
+        if (g_str_has_prefix(n, "look") && g_str_has_suffix(n, ".glsl")) {
+            char *f = g_build_filename(dir, n, NULL);
+            remove(f);
+            g_free(f);
+        }
+    if (d) g_dir_close(d);
+    free(dir);
+}
+
 static void mpv_look(Slot *s, const WallpaperEntry *e)
 {
     WallpaperAdjust a = adjust_defaults();
-    char v[400];
+    char v[600], path[sizeof s->lookPath] = "";
     wpapi_load_adjust(e->id, &a);
-    double tb = a.tintBrightness / 100.0;
-    snprintf(v, sizeof v, "sp_bright=%.4f,sp_contrast=%.4f,sp_gamma=%.4f,sp_sat=%.4f,sp_hue=%.5f,sp_tint_r=%.4f,"
-             "sp_tint_g=%.4f,sp_tint_b=%.4f,sp_lift=%.4f", a.brightness / 200.0, 1 + a.contrast / 100.0,
-             a.gamma >= 0 ? 1 / (1 + a.gamma / 100.0) : 1 - a.gamma / 100.0, 1 + a.saturation / 100.0, a.hue * M_PI / 180,
-             ((a.tint >> 16) & 255) / 255.0 * tb, ((a.tint >> 8) & 255) / 255.0 * tb, (a.tint & 255) / 255.0 * tb,
-             a.tintLift / 100.0);
-    mpv_set_property_string(s->mpv, "glsl-shader-opts", v);
     int on = adjust_active(&a);
-    if (on != s->lookOn) {
+    if (on) {
+        double tb = a.tintBrightness / 100.0;
+        snprintf(v, sizeof v, "#define SP_BRIGHT %.3f\n#define SP_CONTRAST %.3f\n#define SP_GAMMA %.3f\n#define SP_SAT %.3f\n"
+                 "#define SP_HUE %.3f\n#define SP_TINT vec3(%.3f, %.3f, %.3f)\n#define SP_LIFT %.3f\n",
+                 a.brightness / 200.0, 1 + a.contrast / 100.0,
+                 a.gamma >= 0 ? 1 / (1 + a.gamma / 100.0) : 1 - a.gamma / 100.0, 1 + a.saturation / 100.0, a.hue * M_PI / 180,
+                 ((a.tint >> 16) & 255) / 255.0 * tb, ((a.tint >> 8) & 255) / 255.0 * tb, (a.tint & 255) / 255.0 * tb,
+                 a.tintLift / 100.0);
+        if (!look_file(v, path, sizeof path)) on = 0;
+    }
+    if (on != s->lookOn || strcmp(path, s->lookPath)) {
         s->lookOn = on;
+        snprintf(s->lookPath, sizeof s->lookPath, "%s", path);
         mpv_shaders(s);
     }
 }
@@ -303,11 +336,13 @@ static void mpv_layout(Slot *s, const WallpaperEntry *e)
         if (!sp_media_size(e, &sw, &sh)) { sw = 16; sh = 9; }
         layout_rect(&l, sw, sh, s->geo.width, s->geo.height, r);
     }
+    /* mpv applies scale and pan only while it keeps the aspect, so the picture starts fitted (panscan 0) and the
+     * scales take it from that fitted size to the rect's. */
+    double fit = laid ? fmin((double)s->geo.width / sw, (double)s->geo.height / sh) : 1, fw = sw * fit, fh = sh * fit;
     mpv_set_property_string(s->mpv, "panscan", laid ? "0" : "1.0");
-    mpv_set_property_string(s->mpv, "keepaspect", laid ? "no" : "yes");
-    snprintf(v, sizeof v, "%.5f", r[2]);
+    snprintf(v, sizeof v, "%.5f", laid ? r[2] * s->geo.width / fw : 1.0);
     mpv_set_property_string(s->mpv, "video-scale-x", v);
-    snprintf(v, sizeof v, "%.5f", r[3]);
+    snprintf(v, sizeof v, "%.5f", laid ? r[3] * s->geo.height / fh : 1.0);
     mpv_set_property_string(s->mpv, "video-scale-y", v);
     snprintf(v, sizeof v, "%.5f", (r[0] + r[2] * 0.5f - 0.5f) / r[2]);       /* pan: in the scaled picture's size */
     mpv_set_property_string(s->mpv, "video-pan-x", v);
@@ -334,6 +369,7 @@ static GtkWidget *mpv_view(Slot *s, const WallpaperEntry *e, const GdkRectangle 
     s->mpv = mpv_create();
     if (!s->mpv) return NULL;
     s->lookOn = s->sharpOn = 0;                  /* a new player runs no user shaders yet */
+    s->lookPath[0] = 0;
     mpv_set_option_string(s->mpv, "vo", "libmpv");
     mpv_set_option_string(s->mpv, "hwdec", span ? "auto-copy-safe" : "auto-safe");
     mpv_set_option_string(s->mpv, "loop-file", "inf");
@@ -935,6 +971,7 @@ static void on_activate(GApplication *app, gpointer data)
     g_unix_signal_add(SIGTERM, on_quit, NULL);
     g_unix_signal_add(SIGINT, on_quit, NULL);
     g_timeout_add_seconds(1, tick, NULL);
+    look_files_clear();                         /* last run's looks (and the old look.glsl) */
     reload();
 }
 
