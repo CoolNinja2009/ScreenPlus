@@ -42,11 +42,11 @@ struct VSOut
 float3 hue_rotate(float3 c, float a)
 {
     const float3x3 toYIQ = { 0.299,  0.587,    0.114,
-                             0.595916, -0.274556, -0.284113,
+                             0.595716, -0.274453, -0.321263,
                              0.211456, -0.522591, 0.311135 };
-    const float3x3 toRGB = { 1, 0.956295, 0.621024,
-                             1, -0.272121, -0.637934,
-                             1, -1.106843, 1.704585 };
+    const float3x3 toRGB = { 1, 0.956296, 0.621024,
+                             1, -0.272122, -0.647381,
+                             1, -1.106989, 1.704615 };
     float3 yiq = mul(toYIQ, c);
     float2 rot = float2(yiq.y * cos(a) - yiq.z * sin(a), yiq.y * sin(a) + yiq.z * cos(a));
     return mul(toRGB, float3(yiq.x, rot));

@@ -126,12 +126,12 @@ static void grade(uint8_t *px, size_t n, const WallpaperAdjust *a)
         for (int k = 0; k < 3; k++) c[k] = luma + (c[k] - luma) * sat;
         if (fabsf(hue) > 0.001f) {                 /* rotate the chroma in YIQ */
             float y = 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
-            float ci = 0.595916f * c[0] - 0.274556f * c[1] - 0.284113f * c[2];
+            float ci = 0.595716f * c[0] - 0.274453f * c[1] - 0.321263f * c[2];
             float cq = 0.211456f * c[0] - 0.522591f * c[1] + 0.311135f * c[2];
             float ri = ci * hc - cq * hs, rq = ci * hs + cq * hc;
-            c[0] = y + 0.956295f * ri + 0.621024f * rq;
-            c[1] = y - 0.272121f * ri - 0.637934f * rq;
-            c[2] = y - 1.106843f * ri + 1.704585f * rq;
+            c[0] = y + 0.956296f * ri + 0.621024f * rq;
+            c[1] = y - 0.272122f * ri - 0.647381f * rq;
+            c[2] = y - 1.106989f * ri + 1.704615f * rq;
         }
         for (int k = 0; k < 3; k++) {
             float t = c[k] + (SP_MAX(c[k], tint[k]) - c[k]) * lift;   /* the tint lifts the blacks */

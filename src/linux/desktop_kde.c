@@ -12,6 +12,7 @@
 #include "../common/edid.h"
 #include "../common/torrent.h"
 #include "../renderer/html/wallpaper_api.h"
+#include "../app/app.h"
 
 #define PLUGIN_ID "org.screenplus.wallpaper"
 
@@ -117,7 +118,8 @@ int kde_monitors(MonitorInfo *out, int max)
     return n;
 }
 
-static int install_plugin(const char *id, const char *kind)
+/* Copies the plugin into the user's Plasma when it differs; *replaced: an older copy was there (an update). */
+static int install_plugin(const char *id, const char *kind, int *replaced)
 {
     char *dir = sp_path_utf8(paths_exe_dir());
     const char *home = getenv("XDG_DATA_HOME"), *h = getenv("HOME");
@@ -129,6 +131,8 @@ static int install_plugin(const char *id, const char *kind)
     snprintf(dst, sizeof dst, "%s/%s", base, id);
     const char *same[] = { "diff", "-rq", src, dst, NULL };
     if (!sp_run(same, NULL, 0)) return 1;           /* never pull it from under a running Plasma without need */
+    struct stat st;
+    if (replaced) *replaced = stat(dst, &st) == 0;
     const char *mk[] = { "mkdir", "-p", base, NULL };
     const char *rm[] = { "rm", "-rf", dst, NULL };
     const char *cp[] = { "cp", "-r", src, dst, NULL };
@@ -139,9 +143,21 @@ static int install_plugin(const char *id, const char *kind)
     return 1;
 }
 
+/* plasmashell keeps a wallpaper plugin's QML from the first time it showed it, even across switching plugins, so an
+ * updated plugin would only load at the next sign-in, and settings the old one doesn't know (a layout, the hue) would do
+ * nothing until then. When an update replaced the plugin a desktop shows, plasmashell is restarted once. */
 int kde_install_plugin(void)
 {
-    return install_plugin(PLUGIN_ID, "wallpapers") && install_plugin("org.screenplus.capture", "plasmoids");
+    int replaced = 0, ok = install_plugin(PLUGIN_ID, "wallpapers", &replaced);
+    ok = install_plugin("org.screenplus.capture", "plasmoids", NULL) && ok;
+    char shown[4096];
+    if (replaced && plasma_script("var o='';var ds=desktops();for(var i=0;i<ds.length;i++)o+=ds[i].wallpaperPlugin+' ';"
+                                  "print(o)", shown, sizeof shown) && strstr(shown, PLUGIN_ID)) {
+        const char *restart[] = { "systemctl", "--user", "try-restart", "plasma-plasmashell.service", NULL };
+        if (sp_run(restart, NULL, 0)) LOGW(L"kde: the wallpaper plugin was updated; it loads at the next sign-in");
+        else LOGI(L"kde: the wallpaper plugin was updated; restarted plasmashell to load it");
+    }
+    return ok;
 }
 
 /* The Lively / Wallpaper Engine shim as a file WebEngine can load before the page's own scripts. */
@@ -177,6 +193,15 @@ static char *page_address(const WallpaperEntry *e)
 {
     char *hosted = webhost_url(e);
     return hosted ? hosted : wallpaper_is_url(e->path) ? utf8_from_wide(e->path, NULL) : sp_file_uri(e->path);
+}
+
+/* Real-ESRGAN: the upscaled copy once it is made (depth.c), else the file itself. */
+static char *upscaled_address(const WallpaperEntry *e)
+{
+    wchar_t cache[SP_MAX_PATH];
+    if (wpapi_load_upscale(e->id) == UPSCALE_REALESRGAN && depth_upscale_video_ready(e) &&
+        depth_upscale_video_path(e, cache, SP_COUNTOF(cache))) return sp_file_uri(cache);
+    return page_address(e);
 }
 
 void kde_page_args(const WallpaperEntry *e, char **url, char **shim, char **script)
@@ -280,7 +305,8 @@ static char *recording_json(const WallpaperEntry *e)
 }
 
 /* Customise layout for the plugin: the picture's rect and its cover (for the blur) in the display's (or span box's)
- * fractions, "" when it covers as always; the fill (black, blur, colour: mirror and edges show black here). */
+ * fractions, "" when it covers as always (the plugin then covers by the size it sees); the fill, LFILL_* (a page gets
+ * black or a colour, as on Windows). */
 static void put_layout(StrBuf *b, const WallpaperEntry *e, int dw, int dh)
 {
     WallpaperLayout l;
@@ -296,7 +322,7 @@ static void put_layout(StrBuf *b, const WallpaperEntry *e, int dw, int dh)
     } else {
         sb_puts(b, ",\"Layout\":\"\",\"LayoutCover\":\"\"");
     }
-    int fill = l.fill == LFILL_BLUR && e && e->type != WP_HTML ? 1 : l.fill == LFILL_COLOR ? 4 : 0;
+    int fill = l.fill == LFILL_COLOR ? LFILL_COLOR : e && e->type != WP_HTML ? l.fill : LFILL_BLACK;
     sb_printf(b, ",\"LayoutFill\":%d,\"LayoutColor\":\"#%06x\"", fill, (unsigned)l.color);
 }
 
@@ -304,7 +330,7 @@ static void put_wallpaper(StrBuf *b, const Config *c, const wchar_t *id, int pau
 {
     const WallpaperEntry *e = id && id[0] ? config_find((Config *)c, id) : NULL;
     char *uri = !e ? NULL : (e->flags & WPFLAG_YTDLP) ? stream_address(e->path)
-              : torrent_is_magnet(e->path) ? magnet_address(e->path) : page_address(e);
+              : torrent_is_magnet(e->path) ? magnet_address(e->path) : upscaled_address(e);
     WallpaperAdjust a = adjust_defaults();
     if (e) wpapi_load_adjust(e->id, &a);
     sb_puts(b, "{\"Source\":");
@@ -320,7 +346,10 @@ static void put_wallpaper(StrBuf *b, const Config *c, const wchar_t *id, int pau
     sb_printf(b, ",\"Mouse\":%s,\"PauseWhenCovered\":%s", c->s.htmlMouse ? "true" : "false", c->s.pauseWhenCovered ? "true" : "false");
     sb_printf(b, ",\"SpanX\":%d,\"SpanY\":%d,\"SpanW\":%d,\"SpanH\":%d", span ? span->left : 0, span ? span->top : 0,
               span ? span->right - span->left : 0, span ? span->bottom - span->top : 0);
-    sb_printf(b, ",\"Brightness\":%d,\"Contrast\":%d,\"Saturation\":%d", a.brightness, a.contrast, a.saturation);
+    sb_printf(b, ",\"Brightness\":%d,\"Contrast\":%d,\"Saturation\":%d,\"Hue\":%d,\"Gamma\":%d", a.brightness,
+              a.contrast, a.saturation, a.hue, a.gamma);
+    sb_printf(b, ",\"Tint\":\"#%06x\",\"TintLift\":%d,\"TintBrightness\":%d", (unsigned)(a.tint & 0xFFFFFF), a.tintLift,
+              a.tintBrightness);
     sb_printf(b, ",\"Upscale\":%d", e && e->type != WP_HTML ? wpapi_load_upscale(e->id) : 0);
     put_layout(b, e, span ? span->right - span->left : dw, span ? span->bottom - span->top : dh);
     char *rec = e ? recording_json(e) : NULL;
@@ -376,7 +405,9 @@ int kde_apply(const Config *c, const MonitorInfo *mons, int monCount, int paused
                 "var c=cfg[d.screen]||cfg[0];d.wallpaperPlugin=\"" PLUGIN_ID "\";"
                 "d.currentConfigGroup=[\"Wallpaper\",\"" PLUGIN_ID "\",\"General\"];"
                 "for(var k in c)d.writeConfig(k,c[k]);d.reloadConfig();}");
+    double t0 = time_ms();
     int ok = !s.failed && plasma_script(s.p, NULL, 0);
+    if (time_ms() - t0 > 50) LOGW(L"kde: Plasma took %.0f ms to take the wallpaper", time_ms() - t0);
     sb_free(&s);
     if (!ok) LOGE(L"kde: plasmashell refused the wallpaper (are the desktop widgets locked?)");
     return ok;

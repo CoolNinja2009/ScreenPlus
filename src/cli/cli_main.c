@@ -323,7 +323,7 @@ static const wchar_t k_help[] =
     L"  look set <key> <value> ...             brightness contrast saturation gamma (-100..100),\n"
     L"                                         hue (-180..180), tint #RRGGBB, tint-strength tint-brightness (0..100)\n"
     L"  look reset                             back to neutral\n"
-    L"  upscale [off|smooth|sharp]             upscaling of a video or image smaller than the display\n"
+    L"  upscale [off|smooth|sharp|realesrgan]  upscaling; realesrgan fetches its model, then upscales on the GPU\n"
     L"  layout [fill|fit|fit-width|fit-height|stretch|original | custom <x> <y> <w> <h>]\n"
     L"         [border black|blur|mirror|edges|color [#RRGGBB]] | reset\n"
     L"                                         where the picture sits (x y w h: % of the display), what fills the rest\n"

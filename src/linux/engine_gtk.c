@@ -16,6 +16,7 @@
 #include <epoxy/gl.h>
 #include <dlfcn.h>
 #include <locale.h>
+#include <sys/stat.h>
 #include <math.h>
 
 #include "desktop.h"
@@ -43,6 +44,7 @@ typedef struct Slot {
     JVal               *sent;           /* the property values the page has */
     char               *uri;            /* mpv: loaded once its render context exists */
     char                defScale[32];   /* mpv's own scaler, for Upscaling Off */
+    int                 lookOn, sharpOn; /* which of the user shaders (cache/look.glsl, sharpen.glsl) mpv runs */
     Rec                 rec[REC_SECTIONS];   /* Customise recordings playing here */
     WallpaperAdjust     recBase;
     JVal               *recProps;
@@ -147,17 +149,39 @@ static gboolean gl_render(GtkGLArea *area, GdkGLContext *ctx, gpointer data)
     return TRUE;
 }
 
-static void mpv_look(Slot *s, const WallpaperEntry *e)
-{
-    WallpaperAdjust a = adjust_defaults();
-    char v[16];
-    wpapi_load_adjust(e->id, &a);
-    snprintf(v, sizeof v, "%d", a.brightness); mpv_set_property_string(s->mpv, "brightness", v);
-    snprintf(v, sizeof v, "%d", a.contrast);   mpv_set_property_string(s->mpv, "contrast", v);
-    snprintf(v, sizeof v, "%d", a.saturation); mpv_set_property_string(s->mpv, "saturation", v);
-    snprintf(v, sizeof v, "%d", a.gamma);      mpv_set_property_string(s->mpv, "gamma", v);
-    snprintf(v, sizeof v, "%d", a.hue * 100 / 180); mpv_set_property_string(s->mpv, "hue", v);
-}
+/* The look as video.hlsl's apply_grade does it (brightness, contrast, gamma, saturation, hue, tint), so it matches
+ * Windows and Plasma; mpv's own equalizer has no tint and other curves. Values are shader options, so a change (or a
+ * recording at 30 Hz) needs no recompile. */
+static const char k_lookShader[] =
+    "//!PARAM sp_bright\n//!TYPE float\n0.0\n"
+    "//!PARAM sp_contrast\n//!TYPE float\n1.0\n"
+    "//!PARAM sp_gamma\n//!TYPE float\n1.0\n"
+    "//!PARAM sp_sat\n//!TYPE float\n1.0\n"
+    "//!PARAM sp_hue\n//!TYPE float\n0.0\n"
+    "//!PARAM sp_tint_r\n//!TYPE float\n0.0\n"
+    "//!PARAM sp_tint_g\n//!TYPE float\n0.0\n"
+    "//!PARAM sp_tint_b\n//!TYPE float\n0.0\n"
+    "//!PARAM sp_lift\n//!TYPE float\n0.0\n"
+    "\n"
+    "//!HOOK MAIN\n"
+    "//!BIND HOOKED\n"
+    "//!DESC Screen+ look\n"
+    "vec4 hook() {\n"
+    "    vec4 c4 = HOOKED_tex(HOOKED_pos);\n"
+    "    vec3 c = c4.rgb + sp_bright;\n"
+    "    c = (c - 0.5) * sp_contrast + 0.5;\n"
+    "    c = pow(clamp(c, 0.0, 1.0), vec3(sp_gamma));\n"
+    "    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));\n"
+    "    c = luma + (c - luma) * sp_sat;\n"
+    "    if (abs(sp_hue) > 0.001) {\n"
+    "        float y = dot(c, vec3(0.299, 0.587, 0.114)), i = dot(c, vec3(0.595716, -0.274453, -0.321263));\n"
+    "        float q = dot(c, vec3(0.211456, -0.522591, 0.311135)), cs = cos(sp_hue), sn = sin(sp_hue);\n"
+    "        float ri = i * cs - q * sn, rq = i * sn + q * cs;\n"
+    "        c = vec3(y + 0.956296 * ri + 0.621024 * rq, y - 0.272122 * ri - 0.647381 * rq, y - 1.106989 * ri + 1.704615 * rq);\n"
+    "    }\n"
+    "    c = mix(c, max(c, vec3(sp_tint_r, sp_tint_g, sp_tint_b)), sp_lift);\n"
+    "    return vec4(clamp(c, 0.0, 1.0), c4.a);\n"
+    "}\n";
 
 /* Upscaling (Customise): Off keeps mpv's own scaler; Smooth is EWA Lanczos (enlarging only); Sharp is the sharper
  * EWA Lanczos plus the deblur of video.hlsl at display resolution, at any size. */
@@ -180,18 +204,53 @@ static const char k_casShader[] =
     "    return vec4(clamp(clamp(c + d, mn - 0.02, mx + 0.02), 0.0, 1.0), c4.a);\n"
     "}\n";
 
+/* cache/<name>: a user shader written once per run; "" when it can't be */
+static const char *shader_file(const wchar_t *name, const char *text, char *path, size_t cap)
+{
+    if (path[0]) return path;
+    wchar_t p[SP_MAX_PATH];
+    path_join(p, SP_COUNTOF(p), paths_cache(), name);
+    char *u = utf8_from_wide(p, NULL);
+    FILE *f = u ? fopen(u, "wb") : NULL;
+    size_t n = strlen(text);
+    if (f && fwrite(text, 1, n, f) == n) snprintf(path, cap, "%s", u);
+    if (f) fclose(f);
+    free(u);
+    return path;
+}
+
+/* The user shaders this slot needs: the look while it changes anything, the deblur for Sharp. */
+static void mpv_shaders(Slot *s)
+{
+    static char look[1024], sharp[1024];
+    char list[2100] = "";
+    if (s->lookOn && shader_file(L"look.glsl", k_lookShader, look, sizeof look)[0]) snprintf(list, sizeof list, "%s", look);
+    if (s->sharpOn && shader_file(L"sharpen.glsl", k_casShader, sharp, sizeof sharp)[0])
+        snprintf(list + strlen(list), sizeof list - strlen(list), "%s%s", list[0] ? ":" : "", sharp);
+    mpv_set_property_string(s->mpv, "glsl-shaders", list);
+}
+
+static void mpv_look(Slot *s, const WallpaperEntry *e)
+{
+    WallpaperAdjust a = adjust_defaults();
+    char v[400];
+    wpapi_load_adjust(e->id, &a);
+    double tb = a.tintBrightness / 100.0;
+    snprintf(v, sizeof v, "sp_bright=%.4f,sp_contrast=%.4f,sp_gamma=%.4f,sp_sat=%.4f,sp_hue=%.5f,sp_tint_r=%.4f,"
+             "sp_tint_g=%.4f,sp_tint_b=%.4f,sp_lift=%.4f", a.brightness / 200.0, 1 + a.contrast / 100.0,
+             a.gamma >= 0 ? 1 / (1 + a.gamma / 100.0) : 1 - a.gamma / 100.0, 1 + a.saturation / 100.0, a.hue * M_PI / 180,
+             ((a.tint >> 16) & 255) / 255.0 * tb, ((a.tint >> 8) & 255) / 255.0 * tb, (a.tint & 255) / 255.0 * tb,
+             a.tintLift / 100.0);
+    mpv_set_property_string(s->mpv, "glsl-shader-opts", v);
+    int on = adjust_active(&a);
+    if (on != s->lookOn) {
+        s->lookOn = on;
+        mpv_shaders(s);
+    }
+}
+
 static void mpv_upscale(Slot *s, const WallpaperEntry *e)
 {
-    static char shader[1024];
-    if (!shader[0]) {
-        wchar_t p[SP_MAX_PATH];
-        path_join(p, SP_COUNTOF(p), paths_cache(), L"sharpen.glsl");
-        char *u = utf8_from_wide(p, NULL);
-        FILE *f = u ? fopen(u, "wb") : NULL;
-        if (f && fwrite(k_casShader, 1, sizeof k_casShader - 1, f) == sizeof k_casShader - 1) snprintf(shader, sizeof shader, "%s", u);
-        if (f) fclose(f);
-        free(u);
-    }
     if (!s->defScale[0]) {
         char *d = mpv_get_property_string(s->mpv, "scale");
         snprintf(s->defScale, sizeof s->defScale, "%s", d ? d : "lanczos");
@@ -199,7 +258,34 @@ static void mpv_upscale(Slot *s, const WallpaperEntry *e)
     }
     int m = wpapi_load_upscale(e->id);
     mpv_set_property_string(s->mpv, "scale", m == UPSCALE_SHARP ? "ewa_lanczossharp" : m == UPSCALE_SMOOTH ? "ewa_lanczos" : s->defScale);
-    mpv_set_property_string(s->mpv, "glsl-shaders", m == UPSCALE_SHARP && shader[0] ? shader : "");
+    if ((m == UPSCALE_SHARP) != s->sharpOn) {
+        s->sharpOn = m == UPSCALE_SHARP;
+        mpv_shaders(s);
+    }
+}
+
+/* Real-ESRGAN: the service notes each finished copy in <data>/depth/upscale-cache/<id>.txt (depth.c); it counts
+ * while it is newer than the file it was made from. */
+static char *upscaled_uri(const WallpaperEntry *e)
+{
+    wchar_t note[SP_MAX_PATH], name[SP_ID_LEN + 40];
+    char *p = NULL, *src = NULL, *copy = NULL, *uri = NULL;
+    struct stat a, b;
+    if (wpapi_load_upscale(e->id) == UPSCALE_REALESRGAN) {
+        str_printf(name, SP_COUNTOF(name), L"depth/upscale-cache/%ls.txt", e->id);
+        path_join(note, SP_COUNTOF(note), paths_root(), name);
+        p = sp_path_utf8(note);
+        src = sp_path_utf8(e->path);
+        if (p && src && g_file_get_contents(p, &copy, NULL, NULL) && !stat(copy, &a) && !stat(src, &b) && a.st_mtime >= b.st_mtime) {
+            wchar_t *w = wide_from_utf8(copy, -1);
+            uri = w ? sp_file_uri(w) : NULL;
+            free(w);
+        }
+        free(p);
+        free(src);
+        g_free(copy);
+    }
+    return uri ? uri : sp_file_uri(e->path);
 }
 
 /* Customise layout: the picture at its rect (mpv's own scale and pan on a stretched picture), the window's
@@ -247,6 +333,7 @@ static GtkWidget *mpv_view(Slot *s, const WallpaperEntry *e, const GdkRectangle 
 {
     s->mpv = mpv_create();
     if (!s->mpv) return NULL;
+    s->lookOn = s->sharpOn = 0;                  /* a new player runs no user shaders yet */
     mpv_set_option_string(s->mpv, "vo", "libmpv");
     mpv_set_option_string(s->mpv, "hwdec", span ? "auto-copy-safe" : "auto-safe");
     mpv_set_option_string(s->mpv, "loop-file", "inf");
@@ -284,7 +371,7 @@ static GtkWidget *mpv_view(Slot *s, const WallpaperEntry *e, const GdkRectangle 
             LOGW(L"engine: torrent: %ls", err);
         }
     } else {
-        s->uri = sp_file_uri(e->path);
+        s->uri = upscaled_uri(e);
     }
     return gl;
 }

@@ -152,8 +152,9 @@ typedef struct DepthJob {
     wchar_t id[SP_ID_LEN];          /* wallpaper to convert; empty: only fetch the files */
     wchar_t source[SP_MAX_PATH];    /* its picture or video */
     int     model;                  /* k_models */
-    int     fetchKind;              /* 0: depth model, 1: motion model, 2: upscale model, 3: upscaled video, 4: adult filter */
+    int     fetchKind;              /* 0: depth model, 1: motion model, 2: upscale model, 3: upscaled video or picture, 4: adult filter */
     int     video;
+    int     upW, upH;               /* fetchKind 3, a picture: the display it has to cover */
     wchar_t dir[SP_MAX_PATH];       /* <data>\depth\<id> */
     HANDLE  cancel;                 /* manual-reset event */
     double  lastPost;
@@ -196,14 +197,34 @@ static void fail(DepthJob *j, const wchar_t *why)
 
 /* ---------------------------------------------------------------- files and processes */
 
-/* Size matches and, when sha is given, so does the SHA-256. */
+/* Size matches and, when sha is given, so does the SHA-256. The window asks on every frame (Settings' model rows,
+ * Customise's Upscaling), and hashing a model of tens or hundreds of MB each time made those pages crawl, so a file
+ * that passed is remembered until its size or time changes. */
 static BOOL file_is(const wchar_t *path, int64_t size, const char *sha)
 {
+    static struct { wchar_t path[SP_MAX_PATH]; FILETIME time; int64_t size; } ok[16];
+    static unsigned next;
+    static SRWLOCK lock = SRWLOCK_INIT;            /* the window and the depth worker */
     WIN32_FILE_ATTRIBUTE_DATA a;
     char hex[65];
     if (!GetFileAttributesExW(path, GetFileExInfoStandard, &a) || (a.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return FALSE;
     if ((int64_t)(((uint64_t)a.nFileSizeHigh << 32) | a.nFileSizeLow) != size) return FALSE;
-    return !sha || (file_sha256(path, hex) && strcmp(hex, sha) == 0);
+    if (!sha) return TRUE;
+    BOOL known = FALSE;
+    AcquireSRWLockShared(&lock);
+    for (unsigned i = 0; i < SP_COUNTOF(ok) && !known; i++)
+        known = ok[i].size == size && !memcmp(&ok[i].time, &a.ftLastWriteTime, sizeof a.ftLastWriteTime) &&
+                str_ieq(ok[i].path, path);
+    ReleaseSRWLockShared(&lock);
+    if (known) return TRUE;
+    if (!file_sha256(path, hex) || strcmp(hex, sha) != 0) return FALSE;
+    AcquireSRWLockExclusive(&lock);
+    unsigned i = next++ % SP_COUNTOF(ok);
+    str_copy(ok[i].path, SP_COUNTOF(ok[i].path), path);
+    ok[i].time = a.ftLastWriteTime;
+    ok[i].size = size;
+    ReleaseSRWLockExclusive(&lock);
+    return TRUE;
 }
 
 static BOOL write_file(const wchar_t *path, const void *data, size_t n)
@@ -735,11 +756,34 @@ BOOL upscale_model_ready(void)
     return file_is(file, UPS_SIZE, UPS_SHA) && depth_runtime_ready();
 }
 
+/* Which wallpapers Real-ESRGAN works on ahead of time: local videos, and on Linux and macOS local pictures too (their
+ * plugin and engine show files; Windows' image renderer runs the model itself). A GIF is left out: one frame of it. */
+static int upscale_cached(const WallpaperEntry *e)
+{
+    if (!e || (e->flags & (WPFLAG_YTDLP | WPFLAG_DEPTH)) || !e->id[0]) return 0;
+    if (e->type == WP_VIDEO) return 1;
+#ifndef _WIN32
+    if (e->type == WP_IMAGE && !str_ieq(path_ext(e->path), L".gif")) return 2;
+#endif
+    return 0;
+}
+
+/* The largest display (span: the whole box): an upscaled picture is made to cover it. */
+static void upscale_display(int *w, int *h)
+{
+    *w = 1920;
+    *h = 1080;
+    for (int i = 0; i < g_app.monCount; i++) {
+        int mw = g_app.mons[i].rect.right - g_app.mons[i].rect.left, mh = g_app.mons[i].rect.bottom - g_app.mons[i].rect.top;
+        if (i == 0 || mw * mh > *w * *h) { *w = mw; *h = mh; }
+    }
+}
+
 BOOL depth_upscale_video_path(const WallpaperEntry *e, wchar_t *out, size_t cap)
 {
     WIN32_FILE_ATTRIBUTE_DATA fd;
-    if (!e || e->type != WP_VIDEO || (e->flags & WPFLAG_YTDLP) || !e->id[0] || !file_exists(e->path) ||
-        !GetFileAttributesExW(e->path, GetFileExInfoStandard, &fd)) return FALSE;
+    int kind = upscale_cached(e);
+    if (!kind || !file_exists(e->path) || !GetFileAttributesExW(e->path, GetFileExInfoStandard, &fd)) return FALSE;
     uint64_t h = 1469598103934665603ULL;
     const wchar_t *p = e->path;
     for (; *p; p++) { h ^= (uint16_t)*p; h *= 1099511628211ULL; }
@@ -747,10 +791,15 @@ BOOL depth_upscale_video_path(const WallpaperEntry *e, wchar_t *out, size_t cap)
     uint64_t time = ((uint64_t)fd.ftLastWriteTime.dwHighDateTime << 32) | fd.ftLastWriteTime.dwLowDateTime;
     h ^= size; h *= 1099511628211ULL;
     h ^= time; h *= 1099511628211ULL;
+    if (kind == 2) {                                   /* a picture is made for the display it covers */
+        int dw, dh;
+        upscale_display(&dw, &dh);
+        h ^= (uint64_t)dw << 16 | (uint64_t)dh; h *= 1099511628211ULL;
+    }
     wchar_t dir[SP_MAX_PATH];
     in_depth(dir, SP_COUNTOF(dir), L"upscale-cache");
     wchar_t name[SP_ID_LEN + 32];
-    str_printf(name, SP_COUNTOF(name), L"%ls-%016llX.mkv", e->id, (unsigned long long)h);
+    str_printf(name, SP_COUNTOF(name), L"%ls-%016llX.%ls", e->id, (unsigned long long)h, kind == 2 ? L"png" : L"mkv");
     path_join(out, cap, dir, name);
     return TRUE;
 }
@@ -936,7 +985,8 @@ BOOL depth_upscale_video_start(const WallpaperEntry *e)
     j->cancel = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!j->cancel) { free(j); return FALSE; }
     j->fetchKind = 3;
-    j->video = 1;
+    j->video = upscale_cached(e) == 1;
+    upscale_display(&j->upW, &j->upH);
     str_copy(j->id, SP_COUNTOF(j->id), e->id);
     str_copy(j->source, SP_COUNTOF(j->source), e->path);
     str_copy(j->outFile, SP_COUNTOF(j->outFile), cache);
@@ -945,7 +995,7 @@ BOOL depth_upscale_video_start(const WallpaperEntry *e)
     g_state.failed = 0;
     g_state.percent = 0;
     str_copy(g_state.id, SP_COUNTOF(g_state.id), e->id);
-    str_copy(g_state.text, SP_COUNTOF(g_state.text), L"Preparing Real-ESRGAN video cache…");
+    str_copy(g_state.text, SP_COUNTOF(g_state.text), j->video ? L"Preparing Real-ESRGAN video cache…" : L"Upscaling the picture with Real-ESRGAN…");
     ReleaseSRWLockExclusive(&g_lock);
     g_job = j;
     g_thread = CreateThread(NULL, 0, worker, j, 0, NULL);
@@ -971,10 +1021,31 @@ void depth_upscale_video_auto(void)
     if (!upscale_model_ready() || g_job) return;
     for (int i = 0; i < g_app.monCount; i++) {
         WallpaperEntry *e = config_find(&g_app.cfg, app_wallpaper_for(g_app.mons[i].id));
-        if (e && e->type == WP_VIDEO && wpapi_load_upscale(e->id) == UPSCALE_REALESRGAN && depth_upscale_video_start(e)) return;
+        if (upscale_cached(e) && wpapi_load_upscale(e->id) == UPSCALE_REALESRGAN && depth_upscale_video_start(e)) return;
     }
     WallpaperEntry *e = config_find(&g_app.cfg, app_wallpaper_for(NULL));
-    if (e && e->type == WP_VIDEO && wpapi_load_upscale(e->id) == UPSCALE_REALESRGAN) depth_upscale_video_start(e);
+    if (upscale_cached(e) && wpapi_load_upscale(e->id) == UPSCALE_REALESRGAN) depth_upscale_video_start(e);
+}
+
+/* Customise's Upscaling (the window and `screenplus upscale`): Real-ESRGAN without its model downloads it first (the
+ * setting is kept and takes effect when it is there); a cached video or picture is made, and shown once it exists.
+ * FALSE: the download could not start. */
+BOOL upscale_choose(WallpaperEntry *e, int mode)
+{
+    if (!e) return FALSE;
+    int previous = wpapi_load_upscale(e->id);
+    if (mode == UPSCALE_REALESRGAN && !upscale_model_ready()) {
+        if (model_mgr_downloading_index() != 7 && !model_mgr_download(7)) return FALSE;
+        wpapi_save_upscale(e->id, mode);
+        return TRUE;
+    }
+    wpapi_save_upscale(e->id, mode);
+    if (upscale_cached(e) && (previous == UPSCALE_REALESRGAN || mode == UPSCALE_REALESRGAN)) {
+        if (mode == UPSCALE_REALESRGAN && !depth_upscale_video_ready(e)) depth_upscale_video_start(e);
+        if (depth_upscale_video_ready(e) || previous == UPSCALE_REALESRGAN) app_restart_renderer();
+        else app_apply_customise();
+    } else app_apply_customise();
+    return TRUE;
 }
 
 BOOL model_mgr_delete(int index)
@@ -1445,17 +1516,21 @@ static void run(DepthJob *j)
     if (j->fetchKind == 3) {
         wchar_t tmp[SP_MAX_PATH], cmd[2400];
         DWORD code = 1;
-        str_printf(tmp, SP_COUNTOF(tmp), L"%ls.tmp.mkv", j->outFile);
+        str_printf(tmp, SP_COUNTOF(tmp), L"%ls.tmp.%ls", j->outFile, j->video ? L"mkv" : L"png");
         DeleteFileW(tmp);
-        set_status(0, L"Starting Real-ESRGAN video preprocessing…");
-        str_printf(cmd, SP_COUNTOF(cmd), L"\"%ls\" --upscale-video \"%ls\" \"%ls\" --notify %llx",
-                   paths_exe(), j->source, tmp, (unsigned long long)(uintptr_t)g_app.shellWnd);
+        set_status(j->video ? 0 : -1, j->video ? L"Starting Real-ESRGAN video preprocessing…" : L"Upscaling the picture with Real-ESRGAN…");
+        if (j->video)
+            str_printf(cmd, SP_COUNTOF(cmd), L"\"%ls\" --upscale-video \"%ls\" \"%ls\" --notify %llx",
+                       paths_exe(), j->source, tmp, (unsigned long long)(uintptr_t)g_app.shellWnd);
+        else
+            str_printf(cmd, SP_COUNTOF(cmd), L"\"%ls\" --upscale-image \"%ls\" \"%ls\" %d %d", paths_exe(), j->source, tmp, j->upW, j->upH);
         j->ok = run_hidden(j, cmd, VIDEO_MS, &code) && code == 0 &&
                 MoveFileExW(tmp, j->outFile, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
         if (!j->ok) {
             DeleteFileW(tmp);
             if (!cancelled(j)) fail(j, code == 3 ? L"Real-ESRGAN could not start. Check the model and ONNX Runtime." :
-                                     L"Real-ESRGAN could not finish preprocessing this video.");
+                                     j->video ? L"Real-ESRGAN could not finish preprocessing this video." :
+                                     L"Real-ESRGAN could not upscale this picture.");
         }
         return;
     }
@@ -1751,7 +1826,7 @@ void depth_on_event(WPARAM wp, LPARAM lp)
     else if (adultDownload) text[0] = 0;          /* the Store shows how it went */
     else if (ok && cachedVideo) {
         WallpaperEntry *e = config_find(&g_app.cfg, j->id);
-        str_printf(text, SP_COUNTOF(text), L"Real-ESRGAN cache is ready for '%ls'.", e ? e->name : L"the video");
+        str_printf(text, SP_COUNTOF(text), L"Real-ESRGAN cache is ready for '%ls'.", e ? e->name : j->video ? L"the video" : L"the picture");
     }
     else if (ok && !j->id[0]) str_copy(text, SP_COUNTOF(text), L"Interactive images are ready.");
     if (!adultDownload) PostMessageW(g_app.shellWnd, WM_SP_STORE, 2, 0);   /* Store cards waiting for the job to end */
@@ -1767,6 +1842,17 @@ void depth_on_event(WPARAM wp, LPARAM lp)
     g_state.failed = !ok && !stopped;
     str_copy(g_state.text, SP_COUNTOF(g_state.text), g_state.failed ? j->error : L"");
     ReleaseSRWLockExclusive(&g_lock);
+#ifndef _WIN32
+    if (ok && cachedVideo) {                       /* screenplus-engine has no depth.c: it reads which file this is */
+        wchar_t dir[SP_MAX_PATH], name[SP_ID_LEN + 8], note[SP_MAX_PATH];
+        path_dirname(dir, SP_COUNTOF(dir), j->outFile);
+        str_printf(name, SP_COUNTOF(name), L"%ls.txt", j->id);
+        path_join(note, SP_COUNTOF(note), dir, name);
+        char *u8 = utf8_from_wide(j->outFile, NULL);
+        if (u8) write_file(note, u8, strlen(u8));
+        free(u8);
+    }
+#endif
     CloseHandle(j->cancel);
     free(j);
     if (ok && upscaleDownload) app_apply_customise(); /* the saved Sharp setting can take effect now */

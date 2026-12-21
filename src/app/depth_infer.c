@@ -151,7 +151,9 @@ static BOOL save_png(IWICImagingFactory *f, const wchar_t *path, IWICBitmapSourc
     if (SUCCEEDED(hr)) hr = IWICBitmapFrameEncode_Initialize(fe, pb);
     if (SUCCEEDED(hr)) hr = IWICBitmapFrameEncode_SetSize(fe, w, h);
     if (SUCCEEDED(hr)) hr = IWICBitmapFrameEncode_SetPixelFormat(fe, &pf);
-    if (SUCCEEDED(hr)) hr = src ? IWICBitmapFrameEncode_WriteSource(fe, src, NULL) : IWICBitmapFrameEncode_WritePixels(fe, h, w, w * h, (BYTE *)px);
+    UINT bpp = !memcmp(fmt, &GUID_WICPixelFormat32bppBGRA, sizeof *fmt) ? 4 : !memcmp(fmt, &GUID_WICPixelFormat24bppRGB, sizeof *fmt) ? 3 : 1;
+    if (SUCCEEDED(hr)) hr = src ? IWICBitmapFrameEncode_WriteSource(fe, src, NULL)
+                                : IWICBitmapFrameEncode_WritePixels(fe, h, w * bpp, w * bpp * h, (BYTE *)px);
     if (SUCCEEDED(hr)) hr = IWICBitmapFrameEncode_Commit(fe);
     if (SUCCEEDED(hr)) hr = IWICBitmapEncoder_Commit(enc);
     SP_RELEASE(pb);
@@ -702,7 +704,7 @@ int realesrgan_video_main(const wchar_t *source, const wchar_t *output, HWND not
         !realesrgan_drain_encoder(enc, out, vout)) { rc = 4; goto done; }
     if (!frames || av_write_trailer(out) < 0) { rc = 4; goto done; }
     rc = 0;
-    LOGI(L"realesrgan: cached %d frames at %dx%d in %.1f s", frames, ow, oh, time_ms() - t0);
+    LOGI(L"realesrgan: cached %d frames at %dx%d in %.1f s", frames, ow, oh, (time_ms() - t0) / 1000.0);
 done:
     free(bgra); free(rgb); free(streamMap); free(src8); free(out8);
     if (out && !(out->oformat->flags & AVFMT_NOFILE) && out->pb) avio_closep(&out->pb);
@@ -712,6 +714,45 @@ done:
     av_packet_free(&pkt); av_frame_free(&fr); av_frame_free(&upFrame);
     sws_freeContext(toRgb); sws_freeContext(toYuv);
     realesrgan_close(session);
+    if (SUCCEEDED(co)) CoUninitialize();
+    return rc;
+}
+
+/* One picture upscaled once into a PNG (Linux: the plugin and the engine show files, so Real-ESRGAN runs ahead,
+ * where Windows' image renderer runs it on every decode). The input is the picture at a quarter of the size that
+ * covers a dw x dh display, never larger than it is, so the x4 result covers the display. 0 ok, 2 unreadable,
+ * 3 no model or runtime, 4 inference failed. */
+int realesrgan_image_main(const wchar_t *source, const wchar_t *output, int dw, int dh)
+{
+    IWICImagingFactory *f = NULL;
+    IWICBitmapSource *src = NULL;
+    RealEsrganSession *session = NULL;
+    uint8_t *rgb = NULL, *bgra = NULL;
+    UINT sw = 0, sh = 0;
+    int rc = 2, ow = 0, oh = 0;
+    double t0 = time_ms();
+    HRESULT co = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    log_init(L"realesrgan-image");
+    if (!source || !output || !upscale_model_ready()) { rc = 3; goto done; }
+    if (FAILED(CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, &IID_IWICImagingFactory, (void **)&f)) ||
+        !(src = open_upright(f, source, &sw, &sh)) || sw < 8 || sh < 8) goto done;
+    double s = SP_MAX(SP_MAX(dw, 640) / (4.0 * sw), SP_MAX(dh, 360) / (4.0 * sh));
+    s = SP_MIN(s, 1.0);
+    s = SP_MIN(s, 2048.0 / SP_MAX(sw, sh));
+    int iw = SP_MAX(8, (int)lround(sw * s)), ih = SP_MAX(8, (int)lround(sh * s));
+    rc = 4;
+    if (!(rgb = scaled_rgb(f, src, iw, ih)) || !(session = realesrgan_open(iw, ih))) goto done;
+    if (!realesrgan_run(session, rgb, &bgra, &ow, &oh)) goto done;
+    if (!save_png(f, output, NULL, (UINT)ow, (UINT)oh, &GUID_WICPixelFormat32bppBGRA, bgra)) goto done;
+    rc = 0;
+    LOGI(L"realesrgan: %ux%u picture -> %dx%d in %.1f s", sw, sh, ow, oh, (time_ms() - t0) / 1000.0);
+done:
+    if (rc) LOGW(L"realesrgan: could not upscale %ls (%d)", source ? source : L"", rc);
+    free(bgra);
+    free(rgb);
+    realesrgan_close(session);
+    SP_RELEASE(src);
+    SP_RELEASE(f);
     if (SUCCEEDED(co)) CoUninitialize();
     return rc;
 }

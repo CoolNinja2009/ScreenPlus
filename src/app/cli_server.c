@@ -1696,9 +1696,10 @@ static void cmd_look(Reply *r, const Req *q)
     if (gammaOnWeb) say(r, L"Note: gamma has no effect on web wallpapers.\n");
 }
 
+/* upscale [off|smooth|sharp|realesrgan]: Real-ESRGAN fetches its model first when it has to (as the window does) */
 static void cmd_upscale(Reply *r, const Req *q)
 {
-    static const wchar_t *names[] = { L"off", L"smooth", L"sharp" };
+    static const wchar_t *names[] = { L"off", L"smooth", L"sharp", L"realesrgan" };
     const MonitorInfo *mon;
     WallpaperEntry *e = target_wallpaper(r, q, &mon);
     if (!e) return;
@@ -1706,20 +1707,35 @@ static void cmd_upscale(Reply *r, const Req *q)
         fail(r, L"Upscaling is for videos, images and Make wallpaper cooler pictures.");
         return;
     }
+    int ai = !(e->flags & WPFLAG_DEPTH) && (e->type == WP_IMAGE || !(e->flags & WPFLAG_YTDLP));   /* the window's rule */
     if (q->argc > 1) {
         int m = -1;
-        for (int i = 0; i < 3; i++) if (str_ieq(q->argv[1], names[i])) m = i;
-        if (m < 0 || (m == UPSCALE_SMOOTH && e->type == WP_IMAGE)) {
-            fail(r, e->type == WP_IMAGE ? L"Usage: screenplus upscale [off|sharp]   (images are already scaled smoothly)"
-                                        : L"Usage: screenplus upscale [off|smooth|sharp]");
+        for (int i = 0; i < 4; i++) if (str_ieq(q->argv[1], names[i])) m = i;
+        if (str_ieq(q->argv[1], L"real-esrgan") || str_ieq(q->argv[1], L"esrgan") || str_ieq(q->argv[1], L"ai")) m = UPSCALE_REALESRGAN;
+        if (m < 0 || (m == UPSCALE_SMOOTH && e->type == WP_IMAGE) || (m == UPSCALE_REALESRGAN && !ai)) {
+            fail(r, m == UPSCALE_REALESRGAN ? L"Real-ESRGAN is for local videos and pictures."
+                  : e->type == WP_IMAGE ? L"Usage: screenplus upscale [off|sharp|realesrgan]   (images are already scaled smoothly)"
+                                        : L"Usage: screenplus upscale [off|smooth|sharp|realesrgan]");
             return;
         }
-        wpapi_save_upscale(e->id, m);
-        customise_changed();
+        if (!upscale_choose(e, m)) {
+            fail(r, L"The upscaling model download could not start. Another depth job may be running.");
+            return;
+        }
+        ui_on_customise_changed();                        /* upscale_choose applied it */
     }
-    int up = wpapi_load_upscale(e->id);
+    int up = SP_CLAMP(wpapi_load_upscale(e->id), UPSCALE_OFF, UPSCALE_REALESRGAN);
+    wchar_t cache[SP_MAX_PATH];
+    int model = upscale_model_ready(), cachedKind = depth_upscale_video_path(e, cache, SP_COUNTOF(cache));
+    int ready = up == UPSCALE_REALESRGAN && model && (!cachedKind || file_exists(cache));
     say(r, L"Upscaling: %ls\n", names[up]);
-    sb_printf(&r->data, "{\"upscale\":\"%s\",\"smooth\":%s}", (const char *[]){ "off", "smooth", "sharp" }[up], e->type == WP_IMAGE ? "false" : "true");
+    if (up == UPSCALE_REALESRGAN && !model)
+        say(r, model_mgr_downloading_index() == 7 ? L"The Real-ESRGAN model is downloading; it applies when it is there.\n"
+                                                  : L"The Real-ESRGAN model isn't downloaded.\n");
+    else if (up == UPSCALE_REALESRGAN && !ready) say(r, L"Real-ESRGAN is still working on it (see: screenplus status).\n");
+    sb_printf(&r->data, "{\"upscale\":\"%s\",\"smooth\":%s,\"realesrgan\":%s,\"model\":%s,\"ready\":%s}",
+              (const char *[]){ "off", "smooth", "sharp", "realesrgan" }[up], e->type == WP_IMAGE ? "false" : "true",
+              ai ? "true" : "false", model ? "true" : "false", ready ? "true" : "false");
 }
 
 /* layout [<preset> | custom x y w h] [border <fill> [#RRGGBB]] | reset: where the picture sits and what fills the rest */

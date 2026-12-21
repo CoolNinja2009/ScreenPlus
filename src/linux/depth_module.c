@@ -1,4 +1,5 @@
-/* `screenplus --depth ...` loads this: the depth child's FFmpeg and ONNX Runtime stay out of the service. */
+/* `screenplus --depth ...` loads this: the depth child's FFmpeg and ONNX Runtime stay out of the service. So do
+ * Real-ESRGAN's: `--upscale-video <video> <out.mkv> [--notify <h>]`, `--upscale-image <picture> <out.png> <w> <h>`. */
 #include "../app/app.h"
 #include "../common/paths.h"
 #include "../common/util.h"
@@ -16,6 +17,17 @@ int depth_child_main(int argc, char **argv)
         wchar_t *m = wide_from_utf8(argv[6], -1);
         int rc = m ? adult_infer_main(m, atoi(argv[2]), atoi(argv[3]), atoi(argv[4])) : 2;
         free(m);
+        return rc;
+    }
+    if (argc > 3 && (!strcmp(argv[1], "--upscale-video") || !strcmp(argv[1], "--upscale-image"))) {
+        wchar_t *in = wide_from_utf8(argv[2], -1), *out = wide_from_utf8(argv[3], -1);
+        int rc = 2;
+        if (in && out && argv[1][10] == 'v') {
+            HWND to = argc > 5 && !strcmp(argv[4], "--notify") ? (HWND)(uintptr_t)strtoull(argv[5], NULL, 16) : NULL;
+            rc = realesrgan_video_main(in, out, to);
+        } else if (in && out && argc > 5) rc = realesrgan_image_main(in, out, atoi(argv[4]), atoi(argv[5]));
+        free(in);
+        free(out);
         return rc;
     }
     for (int i = 1; i < argc; i++) {

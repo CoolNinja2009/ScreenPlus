@@ -23,7 +23,12 @@ Wide format strings use `%ls`; `%s` is a narrow string on Linux, a wide one on W
 - KDE: `desktop_kde.c` copies `kde/org.screenplus.wallpaper` into Plasma and writes its config through `evaluateScript`
   (dbus-send). Playback is QML inside plasmashell (Qt Multimedia, Qt WebEngine); no engine process.
   Plasma's icon layer sits over the wallpaper and takes the pointer, so `PointerWatch.qml` watches it from above without claiming it and `pointer.js` raises
-  the matching events in the page (`html_mouse`). Each switch makes a new view (`main.qml`). A changed plugin needs plasmashell restarted to load.
+  the matching events in the page (`html_mouse`). Each switch makes a new view (`main.qml`). plasmashell keeps a plugin's QML from the first time it
+  showed it (switching the plugin away and back doesn't reload it), so `kde_install_plugin` restarts `plasma-plasmashell.service` when an update replaced
+  the plugin a desktop shows. Customise on Plasma is `picture.frag` (video.hlsl's `shade()`: layout with every border, Smooth/Sharp, the whole look),
+  one pass over a `ShaderEffectSource` of the view at the picture's own size, used only when plain drawing can't do it. After changing it:
+  `qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o picture.frag.qsb picture.frag`. Test the plugin off the desktop by rendering `main.qml`
+  through `QQuickRenderControl` on an offscreen GL context with a stub `WallpaperItem` (the offscreen platform is software-only: no shaders).
 - Hyprland: `screenplus-engine` = `engine_gtk.c`, a layer-shell window per display, libmpv (video, images) or WebKitGTK (pages).
   Reads config.ini itself; SIGUSR1 reloads. `desktop_hypr.c` reads Hyprland's socket. Load files only after mpv's render context exists.
 - X11 (`DESK_X11`: an X11 session that is not KDE or GNOME): the same engine, a `_NET_WM_WINDOW_TYPE_DESKTOP` window per display
@@ -222,8 +227,8 @@ Renderer details:
   the page crops (GDI on a desktop-hosted window never shows). The editor zooms out to show the whole picture
   (overflow faint, handles on its edges, the view held still while dragging); Undo/Redo (and Ctrl+Z / Ctrl+Y)
   step through settled changes per wallpaper (`g_hist`). Linux: Hyprland (mpv) does the rect
-  with a black or colour border (blur/mirror would need a CPU filter per frame); Plasma does black, colour and blur
-  (MultiEffect), mirror/edges show black; span always covers on Hyprland.
+  with a black or colour border (blur/mirror would need a CPU filter per frame); Plasma does every border (`picture.frag`);
+  span always covers on Hyprland.
 - **Upscaling** (Customise card, CLI `upscale`; `wpapi_load/save_upscale`, not part of the look, so recordings and
   Reset look leave it). Smooth = Catmull-Rom bicubic, only while the picture is smaller than the display; Sharp =
   that plus a deblur at any size (two-radius unsharp mask on luma, clamped to the 3x3 range: no halos), the same maths
@@ -231,9 +236,13 @@ Renderer details:
   Images are already WIC-cubic at display size, so only Off/Sharp: `gfx_present(..., sharpen)` 1:1. Depth pages
   (not SHARP splats): `wpapi_properties_js` adds property `upscale` for `WPFLAG_DEPTH`, `depth.html`'s `pic()` does
   both. Hyprland: mpv `scale=ewa_lanczos`/`ewa_lanczossharp` + `cache/sharpen.glsl` (written by engine_gtk.c; a
-  `//!WHEN` needs `NATIVE_CROPPED`, `MAIN` silently disables the hook). Plasma: Sharp = `sharpen.frag.qsb` as a layer
-  over the view, Smooth does nothing (Qt only scales bilinearly). After changing `sharpen.frag`, recompile it on a Linux box:
-  `qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o sharpen.frag.qsb sharpen.frag`.
+  `//!WHEN` needs `NATIVE_CROPPED`, `MAIN` silently disables the hook). The Hyprland look is `cache/look.glsl` (apply_grade,
+  values as `glsl-shader-opts`, so recordings need no recompile), not mpv's equalizer. Plasma: `picture.frag` does Smooth and
+  Sharp as video.hlsl does. Real-ESRGAN (`UPSCALE_REALESRGAN`, `upscale_choose` for the window and CLI): videos are made ahead
+  into `depth\upscale-cache\<id>-<hash>.mkv` (`--upscale-video`, MPEG-4, so the Linux FFmpeg build has its encoder and the
+  Matroska muxer); on Linux pictures too (`--upscale-image <pic> <out.png> <w> <h>`, a quarter of the size covering the
+  display, x4), where Windows' image renderer runs the model itself. Plasma's Source is the copy once it exists; the engine
+  finds it through `upscale-cache\<id>.txt`.
 - **HTML**: one WebView2 environment is shared. Folders are mapped to the virtual host
   `https://wallpaper.screenplus.example/`, and URL pages load directly. Hidden pages are suspended with a
   low memory target.

@@ -1,4 +1,6 @@
 /* Small process and system helpers shared by the service and the engine. */
+#include <pthread.h>
+#include <sys/stat.h>
 #include "desktop.h"
 #include "../common/util.h"
 #include <dirent.h>
@@ -90,16 +92,43 @@ int sp_run_read(const char *const *argv, char *out, size_t cap, size_t *got)
 
 int sp_run(const char *const *argv, char *out, size_t cap) { return sp_run_read(argv, out, cap, NULL); }
 
+/* A picture's or video's size, by ffprobe: a child process that can take a tenth of a second on a big video, and the
+ * service asks on every push to Plasma (a layout drag pushes many), so answers are kept per file, size and time. */
 int sp_media_size(const WallpaperEntry *e, int *w, int *h)
 {
+    static struct { char path[MAX_PATH]; off_t size; time_t mtime; int w, h; } cache[16];
+    static unsigned next;
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;   /* the service and the window's thumbnail thread */
     char out[64] = "", *p;
     int depth = e && e->type == WP_HTML && (e->flags & WPFLAG_DEPTH);
     const wchar_t *src = depth ? e->thumb : e ? e->path : NULL;
+    struct stat st;
     *w = *h = 0;
     if (!e || (e->type == WP_HTML && !depth) || !src[0] || wallpaper_is_url(src) || !(p = sp_path_utf8(src))) return 0;
+    int known = stat(p, &st) == 0 && strlen(p) < MAX_PATH;
+    pthread_mutex_lock(&lock);
+    for (unsigned i = 0; known && i < SP_COUNTOF(cache); i++)
+        if (cache[i].size == st.st_size && cache[i].mtime == st.st_mtime && !strcmp(cache[i].path, p)) {
+            *w = cache[i].w;
+            *h = cache[i].h;
+            pthread_mutex_unlock(&lock);
+            free(p);
+            return *w > 0 && *h > 0;
+        }
+    pthread_mutex_unlock(&lock);
     const char *argv[] = { "ffprobe", "-v", "quiet", "-select_streams", "v:0", "-show_entries", "stream=width,height",
                            "-of", "csv=p=0:s=x", p, NULL };
     if (sp_run(argv, out, sizeof out) || sscanf(out, "%dx%d", w, h) != 2) *w = *h = 0;
+    if (known) {
+        pthread_mutex_lock(&lock);
+        unsigned i = next++ % SP_COUNTOF(cache);
+        snprintf(cache[i].path, sizeof cache[i].path, "%s", p);
+        cache[i].size = st.st_size;
+        cache[i].mtime = st.st_mtime;
+        cache[i].w = *w;
+        cache[i].h = *h;
+        pthread_mutex_unlock(&lock);
+    }
     free(p);
     return *w > 0 && *h > 0;
 }

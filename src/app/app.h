@@ -278,11 +278,13 @@ BOOL              depth_upscale_video_path(const WallpaperEntry *entry, wchar_t 
 BOOL              depth_upscale_video_ready(const WallpaperEntry *entry);
 BOOL              depth_upscale_video_start(const WallpaperEntry *entry);
 void              depth_upscale_video_auto(void);
+BOOL              upscale_choose(WallpaperEntry *entry, int mode);   /* Customise / CLI: saves it, fetches the model, makes the cache */
 typedef struct RealEsrganSession RealEsrganSession;
 RealEsrganSession *realesrgan_open(int inputWidth, int inputHeight);
 BOOL               realesrgan_run(RealEsrganSession *session, const uint8_t *rgb, uint8_t **bgra, int *outputWidth, int *outputHeight);
 void               realesrgan_close(RealEsrganSession *session);
 int                realesrgan_video_main(const wchar_t *source, const wchar_t *output, HWND notify);
+int                realesrgan_image_main(const wchar_t *source, const wchar_t *output, int displayW, int displayH);
 
 typedef struct AppModelInfo {
     int            index;       /* 0..7 */

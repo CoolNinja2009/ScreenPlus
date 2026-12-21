@@ -5211,24 +5211,9 @@ void pages_activate(int id, int dbl)
     }
     case HK_UPSCALE: {
         WallpaperEntry *e = customise_entry();
-        int previous = cus.upscale;
-        if (data == UPSCALE_REALESRGAN && !upscale_model_ready()) {
-            if (model_mgr_download(7)) {
-                cus.upscale = data;
-                if (e) wpapi_save_upscale(e->id, data);
-            } else app_notice(NOTICE_WARN, L"The upscaling model download could not start. Another depth job may be running.");
-            ui_invalidate();
-            break;
-        }
-        cus.upscale = data;
-        if (e) {
-            wpapi_save_upscale(e->id, data);
-            if (e->type == WP_VIDEO && (previous == UPSCALE_REALESRGAN || data == UPSCALE_REALESRGAN)) {
-                if (data == UPSCALE_REALESRGAN && !depth_upscale_video_ready(e)) depth_upscale_video_start(e);
-                if (depth_upscale_video_ready(e) || previous == UPSCALE_REALESRGAN) app_restart_renderer();
-                else app_apply_customise();
-            } else app_apply_customise();
-        }
+        if (e && !upscale_choose(e, data))
+            app_notice(NOTICE_WARN, L"The upscaling model download could not start. Another depth job may be running.");
+        else cus.upscale = data;
         ui_invalidate();
         break;
     }

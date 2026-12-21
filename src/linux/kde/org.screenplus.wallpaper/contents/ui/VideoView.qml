@@ -8,6 +8,8 @@ Item {
     property bool muted: true
     property real volume: 1
     property bool stretch       /* a Customise layout: the item is the picture's rect */
+    readonly property int nativeW: output.sourceRect.width      /* the frame's size, for the layout and upscaling */
+    readonly property int nativeH: output.sourceRect.height
 
     /* source is set after the Loader has made this item: only ever ask once the player has a file */
     function sync() {

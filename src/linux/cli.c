@@ -72,7 +72,7 @@ static const char k_help[] =
     "  collection [list | add <name> <wallpaper>... | remove <name> <wallpaper>... | play <name> [every <minutes>]]\n"
     "  games [download [games.zip] | status]   The Games playlist: downloads the games into the collection Games\n"
     "  look [set <key> <value>... | reset]   Colour grading of what's showing\n"
-    "  upscale [off|smooth|sharp]            Upscaling of a video or image smaller than the display\n"
+    "  upscale [off|smooth|sharp|realesrgan] Upscaling; realesrgan fetches its model, then upscales ahead of time\n"
     "  layout [fill|fit|fit-width|fit-height|stretch|original | custom <x> <y> <w> <h>] [border black|blur|mirror|edges|color [#RRGGBB]] | reset\n"
     "                                        Where the picture sits (x y w h: % of the display) and what fills the rest\n"
     "  props [set <name> <value> | reset]    Settings of the wallpaper that's showing\n"
@@ -503,7 +503,8 @@ int main(int argc, char **argv)
         return service_main();
     }
     if (argc > 1 && !strcmp(argv[1], "--store-crawl")) return store_crawl_main(argc, argv);
-    if (argc > 1 && (!strcmp(argv[1], "--depth") || !strcmp(argv[1], "--adult-filter"))) {
+    if (argc > 1 && (!strcmp(argv[1], "--depth") || !strcmp(argv[1], "--adult-filter") || !strcmp(argv[1], "--upscale-video") ||
+                     !strcmp(argv[1], "--upscale-image"))) {
         char mod[MAX_PATH];
         paths_init();
         char *dir = sp_path_utf8(paths_exe_dir());
