@@ -772,13 +772,17 @@ static unsigned __stdcall decode_main(void *arg)
 {
     VideoSource *s = (VideoSource *)arg;
     SetThreadDescription(GetCurrentThread(), L"ScreenPlus video decode");
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    int prio = THREAD_PRIORITY_NORMAL;
     AVPacket *pkt = NULL;
     if (!media_open(s)) goto out;
     pkt = av_packet_alloc();
     if (!pkt) goto out;
     int readErrors = 0;
     while (!s->quit && !s->failed) {
+        /* The GPU decodes, so this thread barely uses the CPU but must get it on time: other programs filling
+         * every core (a compile) would stop the picture for seconds. Decoding on the CPU stays at normal. */
+        int want = s->hwMode != HW_NONE ? THREAD_PRIORITY_ABOVE_NORMAL : THREAD_PRIORITY_NORMAL;
+        if (want != prio && SetThreadPriority(GetCurrentThread(), want)) prio = want;
         if (s->audioWanted && s->aidx == -1) audio_start(s);
         else if (!s->audioWanted && s->adec) audio_stop(s);
         if (s->still) {
@@ -1301,6 +1305,7 @@ static unsigned __stdcall present_main(void *arg)
 {
     VideoSource *s = (VideoSource *)arg;
     SetThreadDescription(GetCurrentThread(), L"ScreenPlus video present");
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);   /* little work, due on time (see decode_main) */
     HANDLE timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
     if (!timer) timer = CreateWaitableTimerW(NULL, FALSE, NULL);
     int playing = 0, anchored = 0;
