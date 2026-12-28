@@ -13,5 +13,7 @@ BOOL stills_path(const MonitorInfo *mon, const WallpaperEntry *wp, wchar_t *out,
 void stills_make(const MonitorInfo *mon, const WallpaperEntry *wp, IStream *jpeg);
 /* On renderer failure, reapply a cached still or make one from the wallpaper thumbnail. */
 void stills_show(const MonitorInfo *mon, const WallpaperEntry *wp);
+/* Sets a still that was already made again if something else has become the Windows wallpaper since. */
+void stills_check(const MonitorInfo *mon, const WallpaperEntry *wp);
 /* The setting went off: the user's own Windows wallpaper comes back. */
 void stills_restore(void);

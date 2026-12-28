@@ -45,6 +45,7 @@ typedef struct Slot {
     int            fullscreen;    /* the foreground app fills this display */
     int            failures;
     int            failed;        /* safe state: system wallpaper visible */
+    int            stillCheck;    /* its still may no longer be the Windows wallpaper (stills_tick looks) */
     double         retryAt;
     double         startedAt;
     wchar_t        error[SP_ERR_LEN];
@@ -416,6 +417,7 @@ static void reconcile_slots(void)
             if (!s) break;
             ZeroMemory(s, sizeof *s);
             s->used = 1;
+            s->stillCheck = 1;
             s->mon = mons[m];
             s->wp = wp;
             LOGI(L"display %d: %ls %ldx%ld @%u Hz, %u dpi%ls", mons[m].index, mons[m].name,
@@ -1339,15 +1341,20 @@ static void on_power_setting(const POWERBROADCAST_SETTING *ps)
 
 /* "Show a still while Screen+ starts" (stills.c): each display whose still is missing gets one, a page
  * from the live page once it is showing (WM_SP_HTML_GRAB on its window), anything else from its file.
- * A still that exists is already the Windows wallpaper, so a normal start ends here. */
+ * A still that exists is already the Windows wallpaper unless another program changed it: that is looked at
+ * once per start and after every SPI_SETDESKWALLPAPER. */
 static void stills_tick(void)
 {
     for (int i = 0; i < SP_MAX_MONITORS && E.cfg.s.stillWallpaper && !E.safeMode; i++) {
         Slot *s = &E.slots[i];
         wchar_t path[SP_MAX_PATH];
-        if (!s->used || !s->shown || !s->r || s->failed || !stills_path(&s->mon, &s->wp, path, SP_COUNTOF(path)) ||
-            file_exists(path))
+        if (!s->used || !s->shown || !s->r || s->failed || !stills_path(&s->mon, &s->wp, path, SP_COUNTOF(path)))
             continue;
+        if (file_exists(path)) {
+            if (s->stillCheck) stills_check(&s->mon, &s->wp);
+            s->stillCheck = 0;
+            continue;
+        }
         /* PrintWindow on a child program can wait indefinitely for its GPU window. Use the
          * packaged preview for the Windows startup still, made on the background worker. */
         if (s->wp.type != WP_HTML) stills_make(&s->mon, &s->wp, NULL);
@@ -1477,6 +1484,8 @@ static LRESULT CALLBACK control_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == SPI_SETDESKWALLPAPER) {        /* its fade ends, and its WorkerW arrives, seconds later */
             E.restackTicks = 80;
             SetTimer(h, T_RESTACK, 100, NULL);
+            for (int i = 0; i < SP_MAX_MONITORS; i++) E.slots[i].stillCheck = 1;
+            if (E.cfg.s.stillWallpaper) SetTimer(h, T_STILLS, 3000, NULL);
         }
         return 0;
     case WM_POWERBROADCAST:

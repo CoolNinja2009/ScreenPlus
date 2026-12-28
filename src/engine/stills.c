@@ -4,7 +4,8 @@
  * frame a video starts on, is cover-cropped to the display and graded the way video.hlsl grades it; a
  * web page is the live page as WebView2 drew it (html_grab, engine.c), and a program uses its packaged preview. One background thread makes and
  * sets them in order, at background priority. The user's own Windows wallpaper is kept in original.txt
- * before the first still and put back when the setting goes off. */
+ * before the first still and put back when the setting goes off. Windows draws its own wallpaper, not ours,
+ * under Alt+Tab and taskbar previews, so when another program replaces the still it is set again. */
 #include "stills.h"
 #include "../renderer/renderer.h"
 #include "../renderer/html/wallpaper_api.h"
@@ -28,6 +29,7 @@ typedef struct StillJob {
     size_t           jpegSize;
     int              restore;    /* the setting went off */
     int              reapply;    /* renderer failed: make the still visible even if cached */
+    int              check;      /* set the cached still again if it is not the Windows wallpaper */
 } StillJob;
 
 static SRWLOCK   g_lock = SRWLOCK_INIT;
@@ -274,13 +276,14 @@ static LPWSTR find_monitor(IDesktopWallpaper *dw, const MonitorInfo *mon)
     return NULL;
 }
 
-/* Once, before the first still: the user's own Windows wallpaper ("position=n", then display TAB picture
- * lines). Not when one of ours is already there: then nothing of the user's is left to keep. */
+/* Before a still replaces it: the user's own Windows wallpaper ("position=n", then display TAB picture
+ * lines). Not when one of ours is already there: then nothing of the user's is left to keep. Windows' own
+ * copy (TranscodedWallpaper) can be one of ours, so it never replaces what was kept. */
 static void keep_original(IDesktopWallpaper *dw)
 {
     wchar_t file[SP_MAX_PATH], dir[SP_MAX_PATH], line[SP_MAX_PATH * 2 + 8];
     original_file(file, SP_COUNTOF(file));
-    if (file_exists(file)) return;
+    BOOL kept = file_exists(file);
     stills_dir(dir, SP_COUNTOF(dir));
     DESKTOP_WALLPAPER_POSITION pos = DWPOS_FILL;
     IDesktopWallpaper_GetPosition(dw, &pos);
@@ -293,7 +296,7 @@ static void keep_original(IDesktopWallpaper *dw)
         LPWSTR id = NULL, pic = NULL;
         if (SUCCEEDED(IDesktopWallpaper_GetMonitorDevicePathAt(dw, i, &id)) && id &&
             SUCCEEDED(IDesktopWallpaper_GetWallpaper(dw, id, &pic)) && pic) {
-            ours |= str_istarts(pic, dir);
+            ours |= str_istarts(pic, dir) || (kept && (!pic[0] || wcsstr(pic, L"\\TranscodedWallpaper")));
             str_printf(line, SP_COUNTOF(line), L"%ls\t%ls\n", id, pic);
             sb_put_wide(&b, line);
         }
@@ -318,6 +321,34 @@ static HRESULT set_wallpaper(const MonitorInfo *mon, const wchar_t *path)
     CoTaskMemFree(id);
     IDesktopWallpaper_Release(dw);
     return hr;
+}
+
+/* Is this still what Windows shows on the display (span: on all of them)? TRUE when Windows can't say. */
+static BOOL is_wallpaper(const MonitorInfo *mon, const wchar_t *path)
+{
+    IDesktopWallpaper *dw = NULL;
+    LPWSTR id = NULL, pic = NULL;
+    BOOL same = TRUE;
+    if (FAILED(CoCreateInstance(&CLSID_DesktopWallpaper, NULL, CLSCTX_ALL, &IID_IDesktopWallpaper, (void **)&dw))) return TRUE;
+    if (is_span(mon) || (id = find_monitor(dw, mon)) != NULL)
+        if (SUCCEEDED(IDesktopWallpaper_GetWallpaper(dw, id, &pic)) && pic) same = str_ieq(pic, path);
+    CoTaskMemFree(pic);
+    CoTaskMemFree(id);
+    IDesktopWallpaper_Release(dw);
+    return same;
+}
+
+/* Another program may put its picture back each time: at most 5 a minute, never an endless fight. Worker only. */
+static BOOL may_set_again(void)
+{
+    static double since;
+    static int n;
+    double now = time_ms();
+    if (!n || now - since > 60000.0) {
+        since = now;
+        n = 0;
+    }
+    return ++n <= 5;
 }
 
 /* What is the Windows wallpaper now stays: a span still replaces every other one; a display's still
@@ -348,6 +379,11 @@ static void make_and_set(StillJob *j)
     if (file_exists(j->path)) {
         if (j->reapply && FAILED(set_wallpaper(&j->mon, j->path)))
             LOGW(L"stills: could not restore the cached still of '%ls'", j->wp.name);
+        if (j->check && !is_wallpaper(&j->mon, j->path) && may_set_again()) {
+            HRESULT again = set_wallpaper(&j->mon, j->path);
+            if (FAILED(again)) LOGW(L"stills: could not set the still of '%ls' again (0x%08lX)", j->wp.name, (unsigned long)again);
+            else LOGI(L"stills: another program changed the Windows wallpaper on %ls: the still of '%ls' is back", j->mon.name, j->wp.name);
+        }
         return;
     }
     stills_dir(dir, SP_COUNTOF(dir));
@@ -461,7 +497,7 @@ void stills_make(const MonitorInfo *mon, const WallpaperEntry *wp, IStream *jpeg
     queue(j);
 }
 
-void stills_show(const MonitorInfo *mon, const WallpaperEntry *wp)
+static void queue_cached(const MonitorInfo *mon, const WallpaperEntry *wp, int reapply)
 {
     StillJob *j = (StillJob *)calloc(1, sizeof *j);
     if (!j || !stills_path(mon, wp, j->path, SP_COUNTOF(j->path))) {
@@ -470,9 +506,14 @@ void stills_show(const MonitorInfo *mon, const WallpaperEntry *wp)
     }
     j->mon = *mon;
     j->wp = *wp;
-    j->reapply = 1;
+    j->reapply = reapply;
+    j->check = !reapply;
     queue(j);
 }
+
+void stills_show(const MonitorInfo *mon, const WallpaperEntry *wp) { queue_cached(mon, wp, 1); }
+
+void stills_check(const MonitorInfo *mon, const WallpaperEntry *wp) { queue_cached(mon, wp, 0); }
 
 void stills_restore(void)
 {
